@@ -472,12 +472,8 @@ def run_cli() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    # UTF-8 console guard before any rich output (legacy Windows code pages).
-    from smart_dl.ui.stdio import ensure_utf8_stdio
-
-    ensure_utf8_stdio()
-
     # Opt-in yt-dlp upgrade (R2) — before any download path.
+    # (UTF-8 stdio guard runs at smart_dl import time — see __init__.py)
     handle_update_ytdlp(getattr(args, "update_ytdlp", False))
 
     if args.theme:

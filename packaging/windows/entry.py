@@ -45,8 +45,9 @@ def run() -> int:
     int
         Process exit code.
     """
-    # Force a UTF-8 console so the banner renders under any codepage
-    # (shared with the source-run entry points — see smart_dl.ui.stdio).
+    # Force a UTF-8 console so the banner renders under any codepage.
+    # The guard runs at smart_dl import time (see smart_dl/__init__.py);
+    # call it again here because the frozen build imports stdio early.
     from smart_dl.ui.stdio import ensure_utf8_stdio
 
     ensure_utf8_stdio()
