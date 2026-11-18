@@ -96,8 +96,67 @@ class TestDownloader:
     def test_build_download_opts_sponsorblock(self):
         from smart_dl.core.downloader import build_download_opts
         opts = build_download_opts(sponsorblock=True)
-        assert opts["sponsorblock_mark"] == ["all"]
-        assert opts["remove_sponsorblock"] is True
+        # Must be wired through postprocessors — the sponsorblock_* params
+        # are CLI-only in yt-dlp and silently ignored on the Python API.
+        keys = [pp["key"] for pp in opts["postprocessors"]]
+        assert "SponsorBlock" in keys
+        assert "ModifyChapters" in keys
+
+    def test_sponsorblock_before_metadata_pps(self):
+        from smart_dl.core.downloader import build_download_opts
+        opts = build_download_opts(sponsorblock=True, embed_metadata=True, embed_thumbnail=True)
+        keys = [pp["key"] for pp in opts["postprocessors"]]
+        assert keys.index("ModifyChapters") < keys.index("FFmpegMetadata")
+        assert keys.index("ModifyChapters") < keys.index("EmbedThumbnail")
+
+    def test_sponsorblock_audio_skips_cut(self):
+        from smart_dl.core.downloader import build_download_opts
+        opts = build_download_opts(sponsorblock=True, is_audio=True)
+        keys = [pp["key"] for pp in opts["postprocessors"]]
+        assert "ModifyChapters" not in keys
+        assert "FFmpegExtractAudio" in keys
+
+    def test_sponsorblock_pp_segments_are_sets(self):
+        from smart_dl.core.downloader import sponsorblock_postprocessors
+        pps = sponsorblock_postprocessors()
+        mark = next(pp for pp in pps if pp["key"] == "SponsorBlock")
+        cut = next(pp for pp in pps if pp["key"] == "ModifyChapters")
+        assert mark["categories"] == {"all"}
+        assert mark["when"] == "after_filter"
+        assert cut["remove_sponsor_segments"] == {"all"}
+
+
+class TestSmartModeApplication:
+    """Smart Mode prefs must actually reach the download opts (was dead code)."""
+
+    def test_quality_fills_default_only(self):
+        from smart_dl.core.downloader import smart_mode_kwargs
+        prefs = {"enabled": True, "quality": "720"}
+        from smart_dl.utils import quality_to_format
+
+        fmt, kw = smart_mode_kwargs(prefs, "bestvideo+bestaudio/best", {})
+        assert fmt == quality_to_format("720")
+        # Explicit quality wins
+        fmt2, _ = smart_mode_kwargs(prefs, "bestvideo[height<=1080]+bestaudio/best", {})
+        assert fmt2 == "bestvideo[height<=1080]+bestaudio/best"
+
+    def test_disabled_prefs_untouched(self):
+        from smart_dl.core.downloader import smart_mode_kwargs
+        prefs = {"enabled": False, "quality": "720", "sponsorblock": True}
+        fmt, kw = smart_mode_kwargs(prefs, "bestvideo+bestaudio/best", {})
+        assert fmt == "bestvideo+bestaudio/best"
+        assert kw == {}
+
+    def test_flags_or_in(self):
+        from smart_dl.core.downloader import smart_mode_kwargs
+        prefs = {"enabled": True, "sponsorblock": True, "embed_metadata": True, "format": "mkv"}
+        fmt, kw = smart_mode_kwargs(prefs, "bestvideo+bestaudio/best", {})
+        assert kw["sponsorblock"] is True
+        assert kw["embed_metadata"] is True
+        assert kw["output_format"] == "mkv"
+        # Explicit flags are not double-processed
+        _, kw2 = smart_mode_kwargs(prefs, "bestvideo+bestaudio/best", {"sponsorblock": True})
+        assert kw2["sponsorblock"] is True
 
     def test_build_download_opts_format(self):
         from smart_dl.core.downloader import build_download_opts

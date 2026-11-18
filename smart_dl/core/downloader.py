@@ -55,54 +55,60 @@ def save_smart_mode(prefs: dict):
     save_config(cfg)
 
 
-def apply_smart_mode(ydl_opts: dict):
-    """Apply smart mode preferences to yt-dlp options."""
-    prefs = get_smart_mode()
+def sponsorblock_postprocessors() -> list:
+    """Postprocessors that fetch and cut SponsorBlock segments.
+
+    yt-dlp's Python API does not consume ``sponsorblock_mark`` /
+    ``sponsorblock_remove`` params (only the CLI ``parseOpts`` does); the
+    segments must be requested and applied through postprocessors:
+    ``SponsorBlock`` (fetch, ``when=after_filter``) then ``ModifyChapters``
+    (cut).  ``ModifyChapters`` must run before ``FFmpegMetadata``/
+    ``EmbedThumbnail``, so callers insert these at the front of the list.
+    """
+    return [
+        {
+            "key": "SponsorBlock",
+            "categories": {"all"},
+            "when": "after_filter",
+        },
+        {
+            "key": "ModifyChapters",
+            "remove_sponsor_segments": {"all"},
+            "sponsorblock_chapter_title": "[SponsorBlock] %(category_list)s",
+        },
+    ]
+
+
+def smart_mode_kwargs(prefs: dict, fmt: str, kwargs: dict) -> tuple:
+    """Map enabled Smart Mode prefs onto CLI *defaults* for one download.
+
+    Explicit non-default flags win over saved preferences.  Returns a
+    ``(fmt, kwargs)`` pair — the same kwargs dict, updated in place, with
+    *fmt* possibly replaced by the preferred quality.
+    """
     if not prefs.get("enabled"):
-        return ydl_opts
+        return fmt, kwargs
 
-    # Quality
-    q = prefs.get("quality", "best")
-    if q == "best":
-        ydl_opts["format"] = "bestvideo+bestaudio/best"
-    elif q == "worst":
-        ydl_opts["format"] = "worstvideo+worstaudio/worst"
-    elif q.isdigit():
-        h = int(q)
-        ydl_opts["format"] = f"bestvideo[height<={h}]+bestaudio/best"
+    if fmt == "bestvideo+bestaudio/best":
+        q = str(prefs.get("quality") or "best")
+        if q not in ("", "best"):
+            from smart_dl.utils import quality_to_format
 
-    # Format
-    fmt = prefs.get("format", "mp4")
-    if fmt in ("mp4", "mkv", "webm", "avi", "mov"):
-        ydl_opts["merge_output_format"] = fmt
+            fmt = quality_to_format(q)
 
-    # Audio
-    if prefs.get("audio_only"):
-        ydl_opts["postprocessors"] = [{
-            "key": "FFmpegExtractAudio",
-            "preferredcodec": prefs.get("audio_format", "mp3"),
-            "preferredquality": prefs.get("audio_quality", "192"),
-        }]
+    if kwargs.get("audio_format", "mp3") == "mp3":
+        kwargs["audio_format"] = str(prefs.get("audio_format") or "mp3")
+    if kwargs.get("audio_quality", "192") == "192":
+        kwargs["audio_quality"] = str(prefs.get("audio_quality") or "192")
+    if not kwargs.get("output_format"):
+        pf = str(prefs.get("format") or "")
+        if pf in ("mp4", "mkv", "webm", "avi", "mov"):
+            kwargs["output_format"] = pf
+    for flag in ("sponsorblock", "embed_metadata", "embed_thumbnail", "embed_subs"):
+        if prefs.get(flag) and not kwargs.get(flag):
+            kwargs[flag] = True
 
-    # Embedding
-    if prefs.get("embed_metadata"):
-        ydl_opts.setdefault("postprocessors", []).append({
-            "key": "FFmpegMetadata"
-        })
-    if prefs.get("embed_thumbnail"):
-        ydl_opts.setdefault("postprocessors", []).append({
-            "key": "EmbedThumbnail"
-        })
-    if prefs.get("embed_subs"):
-        ydl_opts["writesubtitles"] = True
-        ydl_opts["subtitlesformat"] = "srt/best"
-
-    # SponsorBlock
-    if prefs.get("sponsorblock"):
-        ydl_opts["sponsorblock_mark"] = ["all"]
-        ydl_opts["remove_sponsorblock"] = True
-
-    return ydl_opts
+    return fmt, kwargs
 
 
 def interactive_smart_mode():
@@ -237,10 +243,21 @@ def build_download_opts(
     if clip:
         opts["download_sections"] = {"*": clip}
 
-    # SponsorBlock
+    # SponsorBlock — via postprocessors (the sponsorblock_* params are
+    # CLI-only in yt-dlp and silently ignored on the Python API path).
     if sponsorblock:
-        opts["sponsorblock_mark"] = ["all"]
-        opts["remove_sponsorblock"] = True
+        if is_audio:
+            warn("SponsorBlock is ignored for audio-only downloads.")
+        else:
+            from smart_dl.core.installer import has_ffmpeg
+
+            pps = opts.setdefault("postprocessors", [])
+            pps[0:0] = sponsorblock_postprocessors()
+            if not has_ffmpeg():
+                warn(
+                    "ffmpeg not found — sponsor segments can be marked but not cut. "
+                    "Type [bold]i[/bold] at the URL prompt to install."
+                )
 
     # Embedding
     if embed_metadata:
@@ -314,6 +331,11 @@ def download_with_features(url, out_folder, fmt="bestvideo+bestaudio/best",
 
     stop_event.clear()
     maxr = DL_SETTINGS["max_retries"]
+
+    # Smart Mode: saved preferences fill in CLI *defaults*; any explicit
+    # non-default flag still wins. (Was dead code before — prefs were saved
+    # but never applied to any download path.)
+    fmt, kwargs = smart_mode_kwargs(get_smart_mode(), fmt, dict(kwargs))
 
     opts = build_download_opts(fmt=fmt, is_audio=is_audio, **kwargs)
     opts["outtmpl"] = str(out_folder / "%(title)s [%(format_id)s].%(ext)s")
