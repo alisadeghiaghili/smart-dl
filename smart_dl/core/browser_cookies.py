@@ -43,19 +43,24 @@ def session_with_browser_cookies(
     """
     session = requests.Session()
     browser = browser or get_cookie_browser()
-    if not browser:
-        return session
+    jar = None
 
-    try:
-        from yt_dlp.cookies import extract_cookies_from_browser
-    except ImportError:
-        return session
+    if browser:
+        try:
+            from yt_dlp.cookies import extract_cookies_from_browser
 
-    try:
-        jar = extract_cookies_from_browser(browser)
-    except Exception as exc:  # noqa: BLE001 — browser lock / missing / encrypted
-        _logger.debug("cookie extract failed for %s: %s", browser, exc)
-        return session
+            jar = extract_cookies_from_browser(browser)
+        except Exception as exc:  # noqa: BLE001 — browser lock / missing / encrypted
+            _logger.debug("cookie extract failed for %s: %s", browser, exc)
+
+    # Fall back to configured cookies_file (Netscape format) if browser extraction didn't yield a jar
+    if jar is None:
+        try:
+            from smart_dl.core.cookies_file import netscape_cookiejar
+
+            jar = netscape_cookiejar()
+        except Exception as exc:  # noqa: BLE001
+            _logger.debug("netscape cookies file read failed: %s", exc)
 
     if jar is None:
         return session

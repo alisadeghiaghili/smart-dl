@@ -10,6 +10,7 @@ __all__ = [
     "count_cookies_for_domain",
     "get_cookies_file",
     "load_netscape_cookies",
+    "netscape_cookiejar",
     "save_cookies_file",
     "set_cookies_file",
 ]
