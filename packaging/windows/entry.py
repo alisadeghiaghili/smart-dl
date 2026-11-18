@@ -37,25 +37,6 @@ def _install_vendor_path() -> None:
     os.environ["PATH"] = os.pathsep.join(parts)
 
 
-def _force_utf8_stdio() -> None:
-    """Make a frozen exe print the banner regardless of the console codepage.
-
-    PyInstaller wires the console to the system ANSI codepage (often cp1252)
-    rather than UTF-8. The UI prints characters like ``☕`` and ``·`` that
-    cp1252 cannot encode, so the app would crash on startup under such a
-    console. Reconfiguring stdout/stderr to UTF-8 (with replacement for any
-    still-unencodable glyph) keeps the frozen UI alive. Source runs use the
-    interpreter's own stdio and are left untouched.
-    """
-    if not getattr(sys, "frozen", False):
-        return
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-
-
 def run() -> int:
     """Start the interactive SmartDL app.
 
@@ -64,8 +45,11 @@ def run() -> int:
     int
         Process exit code.
     """
-    # Force a UTF-8 console so the banner renders under any codepage.
-    _force_utf8_stdio()
+    # Force a UTF-8 console so the banner renders under any codepage
+    # (shared with the source-run entry points — see smart_dl.ui.stdio).
+    from smart_dl.ui.stdio import ensure_utf8_stdio
+
+    ensure_utf8_stdio()
 
     # Make bundled external tools (ffmpeg/node/aria2c) resolvable on PATH.
     # Must run before any module that shells out is used.

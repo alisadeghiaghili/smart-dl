@@ -15,6 +15,10 @@ def main() -> int:
     int
         Process exit code.
     """
+    from smart_dl.ui.stdio import ensure_utf8_stdio
+
+    ensure_utf8_stdio()
+
     if not deps_available():
         if not ensure_deps():
             return 1
