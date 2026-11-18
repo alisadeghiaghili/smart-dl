@@ -230,3 +230,233 @@ class TestReadOnlyPeek:
             assert "HTTPS_PROXY" not in os.environ
         finally:
             set_config_path_for_tests(None)
+
+
+class TestDetectActiveLocalhostProxy:
+    """Auto-probing active localhost proxy ports (protocol-aware)."""
+
+    def test_detects_listening_socks_port(self):
+        from smart_dl.core.proxy import detect_active_localhost_proxy
+
+        with patch("smart_dl.core.proxy._looks_like_running_proxy",
+                   side_effect=lambda host, port: port == 10808):
+            found = detect_active_localhost_proxy()
+            assert found == "socks5h://127.0.0.1:10808"
+
+    def test_detects_clash_http_port(self):
+        from smart_dl.core.proxy import detect_active_localhost_proxy
+
+        with patch("smart_dl.core.proxy._looks_like_running_proxy",
+                   side_effect=lambda host, port: port == 7890):
+            found = detect_active_localhost_proxy()
+            assert found == "http://127.0.0.1:7890"
+
+    def test_returns_empty_when_no_ports_open(self):
+        from smart_dl.core.proxy import detect_active_localhost_proxy
+
+        with patch("smart_dl.core.proxy._looks_like_running_proxy", return_value=False):
+            found = detect_active_localhost_proxy()
+            assert found == ""
+
+    def test_generic_ports_are_not_auto_detected(self):
+        """8080/1080 are web-server ports on many machines — manual only."""
+        from smart_dl.core.proxy import AUTO_DETECT_PORTS, detect_active_localhost_proxy
+
+        assert all(port not in (8080, 1080) for port, _ in AUTO_DETECT_PORTS)
+        # Even if every candidate answered, a generic port must not win.
+        with patch("smart_dl.core.proxy._looks_like_running_proxy", return_value=True):
+            found = detect_active_localhost_proxy()
+            assert found not in ("http://127.0.0.1:8080", "socks5h://127.0.0.1:1080")
+            assert found.startswith(("http://", "socks5h://"))
+
+    def test_uses_registry_server_if_port_open_even_if_disabled(self):
+        from smart_dl.core.proxy import detect_active_localhost_proxy
+
+        with patch("smart_dl.core.proxy._peek_registry_proxy", return_value="http://127.0.0.1:10811"):
+            with patch("smart_dl.core.proxy._looks_like_running_proxy",
+                       side_effect=lambda host, port: port == 10811):
+                found = detect_active_localhost_proxy()
+                assert found == "http://127.0.0.1:10811"
+
+
+class TestProtocolProbes:
+    """Real-socket protocol probes (SOCKS5 greeting / HTTP CONNECT)."""
+
+    @staticmethod
+    def _serve(handler, timeout=3):
+        import socket
+        import threading
+
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        server.settimeout(timeout)
+
+        def _run():
+            try:
+                conn, _ = server.accept()
+                with conn:
+                    handler(conn)
+            except OSError:
+                pass
+
+        thread = threading.Thread(target=_run, daemon=True)
+        thread.start()
+        return server, thread, server.getsockname()[1]
+
+    def test_socks5_greeting_accepted(self):
+        import socket
+
+        def handler(conn):
+            conn.recv(16)
+            conn.sendall(b"\x05\x00")
+
+        server, thread, port = self._serve(handler)
+        try:
+            from smart_dl.core.proxy import _is_socks5_endpoint
+
+            assert _is_socks5_endpoint("127.0.0.1", port) is True
+        finally:
+            server.close()
+            thread.join(timeout=2)
+
+    def test_plain_tcp_listener_rejected_as_socks(self):
+        def handler(conn):
+            conn.recv(16)
+            conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+
+        server, thread, port = self._serve(handler)
+        try:
+            from smart_dl.core.proxy import _is_socks5_endpoint
+
+            assert _is_socks5_endpoint("127.0.0.1", port) is False
+        finally:
+            server.close()
+            thread.join(timeout=2)
+
+    def test_http_proxy_connect_accepted(self):
+        def handler(conn):
+            conn.recv(512)
+            conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+
+        server, thread, port = self._serve(handler)
+        try:
+            from smart_dl.core.proxy import _is_http_proxy_endpoint
+
+            assert _is_http_proxy_endpoint("127.0.0.1", port) is True
+        finally:
+            server.close()
+            thread.join(timeout=2)
+
+    def test_plain_web_server_rejected_as_proxy(self):
+        """A web server answering CONNECT with 404 must not be a proxy."""
+
+        def handler(conn):
+            conn.recv(512)
+            conn.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+
+        server, thread, port = self._serve(handler)
+        try:
+            from smart_dl.core.proxy import _is_http_proxy_endpoint
+
+            assert _is_http_proxy_endpoint("127.0.0.1", port) is False
+        finally:
+            server.close()
+            thread.join(timeout=2)
+
+    def test_closed_port_rejected(self):
+        from smart_dl.core.proxy import _is_http_proxy_endpoint, _is_socks5_endpoint
+
+        assert _is_socks5_endpoint("127.0.0.1", 1) is False
+        assert _is_http_proxy_endpoint("127.0.0.1", 1) is False
+
+
+class TestApplyProxySession:
+    """Session-only apply must not persist to config.json."""
+
+    def test_session_apply_sets_env_only(self, tmp_path, monkeypatch):
+        from smart_dl.core.config import set_config_path_for_tests
+        from smart_dl.core.proxy import apply_proxy_session
+
+        cfg_path = tmp_path / "config.json"
+        set_config_path_for_tests(cfg_path)
+        for var in _PROXY_ENV_VARS:
+            monkeypatch.delenv(var, raising=False)
+        try:
+            assert apply_proxy_session("socks5h://127.0.0.1:10808") is True
+            assert os.environ["HTTPS_PROXY"] == "socks5h://127.0.0.1:10808"
+            # Config must stay clean.
+            assert not cfg_path.exists() or "proxy" not in cfg_path.read_text(encoding="utf-8")
+        finally:
+            set_config_path_for_tests(None)
+
+    def test_session_apply_rejects_garbage(self, monkeypatch):
+        from smart_dl.core.proxy import apply_proxy_session
+
+        for var in _PROXY_ENV_VARS:
+            monkeypatch.delenv(var, raising=False)
+        assert apply_proxy_session("not-a-proxy") is False
+        assert "HTTP_PROXY" not in os.environ
+
+
+class TestProxyStepConsent:
+    """A detected proxy must never be applied (let alone persisted) by default."""
+
+    DETECTED = "socks5h://127.0.0.1:10808"
+
+    def _setup(self, tmp_path, monkeypatch, answer: str):
+        import rich.prompt
+        from smart_dl.core import proxy
+        from smart_dl.core.config import set_config_path_for_tests
+
+        cfg_path = tmp_path / "config.json"
+        set_config_path_for_tests(cfg_path)
+        for var in _PROXY_ENV_VARS:
+            monkeypatch.delenv(var, raising=False)
+        monkeypatch.setattr(proxy, "get_current_proxy", lambda: "")
+        monkeypatch.setattr(proxy, "detect_active_localhost_proxy", lambda: self.DETECTED)
+        monkeypatch.setattr(rich.prompt.Prompt, "ask", staticmethod(lambda *a, **k: answer))
+        return cfg_path
+
+    def test_default_enter_skips_without_any_change(self, tmp_path, monkeypatch):
+        cfg_path = self._setup(tmp_path, monkeypatch, answer="")
+        try:
+            from smart_dl.core import proxy
+
+            proxy.proxy_step()
+            assert "HTTP_PROXY" not in os.environ
+            assert "HTTPS_PROXY" not in os.environ
+            assert not cfg_path.exists()
+        finally:
+            from smart_dl.core.config import set_config_path_for_tests
+
+            set_config_path_for_tests(None)
+
+    def test_y_applies_session_only(self, tmp_path, monkeypatch):
+        cfg_path = self._setup(tmp_path, monkeypatch, answer="y")
+        try:
+            from smart_dl.core import proxy
+
+            proxy.proxy_step()
+            assert os.environ["HTTPS_PROXY"] == self.DETECTED
+            assert not cfg_path.exists()  # heuristic must not persist
+        finally:
+            from smart_dl.core.config import set_config_path_for_tests
+
+            set_config_path_for_tests(None)
+
+    def test_r_applies_and_persists(self, tmp_path, monkeypatch):
+        cfg_path = self._setup(tmp_path, monkeypatch, answer="r")
+        try:
+            from smart_dl.core import proxy
+
+            proxy.proxy_step()
+            assert os.environ["HTTPS_PROXY"] == self.DETECTED
+            assert cfg_path.exists()
+            assert self.DETECTED in cfg_path.read_text(encoding="utf-8")
+        finally:
+            from smart_dl.core.config import set_config_path_for_tests
+
+            set_config_path_for_tests(None)
+

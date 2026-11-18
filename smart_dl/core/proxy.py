@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 from urllib.parse import urlparse
 
 from rich import box
@@ -11,6 +12,7 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 from smart_dl.core.config import load_config, save_config
+from smart_dl.lang import t
 from smart_dl.ui import console, info, success, warn
 
 LOCALHOST_PORTS = [
@@ -46,39 +48,70 @@ def _is_socks_port(addr: str) -> bool:
         return False
 
 
-def _peek_env_proxy() -> str:
-    """Read proxy from environment variables only. No side effects."""
-    for var in _PROXY_ENV_VARS:
-        v = os.environ.get(var, "").strip()
-        if v:
-            return v
-    return ""
+def _proxy_kind(port: int) -> str:
+    """Classify a localhost port as a SOCKS5 or HTTP proxy endpoint.
 
-
-def _peek_registry_proxy() -> str:
-    """Read proxy from Windows registry. Returns "" if unavailable or invalid.
-
-    Handles the three shapes Windows uses:
-      - host:port
-      - http=host:port;https=host:port
-      - socks=host:port;http=host:port;https=host:port (v2rayN/Hiddify/Nekoray)
-    Prefers SOCKS when present (Iranian proxy clients), falls back to https/http.
+    Mirrors the protocol choice in :func:`_localhost_url` so probing uses
+    the same expectation as the URL it would produce.
     """
-    try:
-        import winreg as _wr  # Windows-only; guarded above.
-    except ImportError:
-        return ""
+    if port in _SOCKS5_HINT_PORTS or port in {7891, 2080}:
+        return "socks5"
+    return "http"
 
-    try:
-        key = _wr.OpenKey(_wr.HKEY_CURRENT_USER,  # type: ignore[attr-defined]
-            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
-        enabled, _ = _wr.QueryValueEx(key, "ProxyEnable")  # type: ignore[attr-defined]
-        if not enabled:
-            return ""
-        server, _ = _wr.QueryValueEx(key, "ProxyServer")  # type: ignore[attr-defined]
-    except (OSError, FileNotFoundError):
-        return ""
 
+def _is_socks5_endpoint(host: str, port: int, timeout: float = 0.3) -> bool:
+    """Verify a listener speaks SOCKS5 by checking its greeting reply."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.sendall(b"\x05\x01\x00")  # version 5, 1 method: no-auth
+            reply = sock.recv(2)
+    except (OSError, socket.error):
+        return False
+    return len(reply) >= 1 and reply[0] == 0x05
+
+
+def _is_http_proxy_endpoint(host: str, port: int, timeout: float = 0.5) -> bool:
+    """Verify a listener behaves like an HTTP proxy via CONNECT.
+
+    A real proxy answers ``200`` to CONNECT; a plain web server on the
+    same port answers 4xx/5xx (or never), which must NOT count as a
+    proxy — otherwise auto-detect poisons the config with a bogus proxy.
+    """
+    request = (
+        b"CONNECT example.com:443 HTTP/1.1\r\n"
+        b"Host: example.com:443\r\n\r\n"
+    )
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.sendall(request)
+            reply = sock.recv(256)
+    except (OSError, socket.error):
+        return False
+    if not reply.startswith(b"HTTP/1."):
+        return False
+    try:
+        status = int(reply.split(None, 2)[1])
+    except (ValueError, IndexError):
+        return False
+    return 200 <= status < 300
+
+
+def _looks_like_running_proxy(host: str, port: int) -> bool:
+    """Protocol-aware check that a localhost port is a live proxy client."""
+    if _proxy_kind(port) == "socks5":
+        return _is_socks5_endpoint(host, port)
+    return _is_http_proxy_endpoint(host, port)
+
+
+# Ports probed by auto-detection. The generic 8080/1080 entries stay in
+# LOCALHOST_PORTS (manual menu) but are excluded here: on a dev machine
+# they are usually a web server, not a proxy, and a TCP-only probe
+# cannot tell the difference.
+AUTO_DETECT_PORTS = [(port, label) for port, label in LOCALHOST_PORTS if port not in (8080, 1080)]
+
+
+def _parse_proxy_server_string(server: str) -> str:
+    """Parse Windows ProxyServer string into a standard proxy URL."""
     if not server:
         return ""
 
@@ -104,6 +137,69 @@ def _peek_registry_proxy() -> str:
     http_p = parts.get("http")
     if http_p:
         return f"http://{http_p}"
+
+    return ""
+
+
+def _peek_env_proxy() -> str:
+    """Read proxy from environment variables only. No side effects."""
+    for var in _PROXY_ENV_VARS:
+        v = os.environ.get(var, "").strip()
+        if v:
+            return v
+    return ""
+
+
+def _peek_registry_proxy(enabled_only: bool = True) -> str:
+    """Read proxy from Windows registry. Returns "" if unavailable or invalid.
+
+    Handles the three shapes Windows uses:
+      - host:port
+      - http=host:port;https=host:port
+      - socks=host:port;http=host:port;https=host:port (v2rayN/Hiddify/Nekoray)
+    Prefers SOCKS when present (Iranian proxy clients), falls back to https/http.
+    """
+    try:
+        import winreg as _wr  # Windows-only; guarded above.
+    except ImportError:
+        return ""
+
+    try:
+        key = _wr.OpenKey(_wr.HKEY_CURRENT_USER,  # type: ignore[attr-defined]
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        enabled, _ = _wr.QueryValueEx(key, "ProxyEnable")  # type: ignore[attr-defined]
+        if enabled_only and not enabled:
+            return ""
+        server, _ = _wr.QueryValueEx(key, "ProxyServer")  # type: ignore[attr-defined]
+    except (OSError, FileNotFoundError):
+        return ""
+
+    return _parse_proxy_server_string(server)
+
+
+def detect_active_localhost_proxy() -> str:
+    """Probe standard proxy ports on localhost to find a running proxy client.
+
+    Probes are protocol-aware (SOCKS5 greeting / HTTP CONNECT) so a plain
+    web server on a candidate port is never mistaken for a proxy.
+
+    Returns the first live proxy URL or empty string if none are alive.
+    """
+    # 1. If Windows registry has a configured ProxyServer whose port is alive
+    reg_cand = _peek_registry_proxy(enabled_only=False)
+    if reg_cand:
+        try:
+            parsed = urlparse(reg_cand)
+            if parsed.hostname in ("127.0.0.1", "localhost") and parsed.port:
+                if _looks_like_running_proxy(parsed.hostname, parsed.port):
+                    return reg_cand
+        except Exception:
+            pass
+
+    # 2. Probe well-known Iranian proxy client ports (SOCKS5/HTTP)
+    for port, _ in AUTO_DETECT_PORTS:
+        if _looks_like_running_proxy("127.0.0.1", port):
+            return _localhost_url(port)
 
     return ""
 
@@ -190,6 +286,29 @@ def apply_proxy(addr: str) -> bool:
     cfg = load_config()
     cfg["proxy"] = addr
     save_config(cfg)
+    return True
+
+
+def apply_proxy_session(addr: str) -> bool:
+    """Set the proxy for this session only (env vars, no config persistence).
+
+    Used for auto-detected proxies: the detection is a heuristic, so the
+    result must not poison config.json until the user confirms via the
+    menu (``apply_proxy``) or explicitly chooses "remember".
+
+    Returns
+    -------
+    bool
+        ``True`` when the env vars were set.
+    """
+    addr = (addr or "").strip()
+    if not addr:
+        return False
+    if not _looks_like_proxy_url(addr):
+        warn("Not a valid proxy URL: " + addr)
+        return False
+    os.environ["HTTP_PROXY"] = addr
+    os.environ["HTTPS_PROXY"] = addr
     return True
 
 
@@ -293,22 +412,59 @@ def proxy_step():
     current = get_current_proxy()
     if current:
         console.print()
-        body = "[bold green]  Active proxy:[/bold green] [cyan]" + current + "[/cyan]\n  [dim]Press [bold]P[/bold] to change / clear   or   Enter to continue[/dim]"
-        console.print(Panel(body, border_style="green", padding=(0,2)))
+        body = (
+            "[bold green]  " + t("proxy_active") + "[/bold green] [cyan]" + current + "[/cyan]\n"
+            "  [dim]" + t("proxy_press_p_change") + "[/dim]"
+        )
+        console.print(Panel(body, border_style="green", padding=(0, 2)))
         while True:
             ch = Prompt.ask("  [bold yellow]> (Enter / p)[/bold yellow]", default="").strip().lower()
             if ch in ("", "p"):
                 break
-            warn("Invalid input \u2014 press Enter to continue or P to change proxy.")
+            warn("Invalid input — press Enter to continue or P to change proxy.")
         if ch == "p":
             proxy_menu()
+        return
+
+    # No proxy configured in env/config/registry(enabled). Probe listening ports:
+    detected = detect_active_localhost_proxy()
+    if detected:
+        console.print()
+        body = (
+            "[bold yellow]  " + t("proxy_auto_detected") + "[/bold yellow] [bold cyan]" + detected + "[/bold cyan]\n\n"
+            "  [dim]" + t("proxy_detected_desc") + "[/dim]"
+        )
+        console.print(Panel(body, border_style="yellow", title="[bold yellow]  " + t("proxy_setup") + "[/bold yellow]", padding=(0, 2)))
+        while True:
+            ch = Prompt.ask("  [bold yellow]> (Enter / y / r / p)[/bold yellow]", default="").strip().lower()
+            if ch in ("", "y", "r", "p"):
+                break
+            warn(t("proxy_detected_invalid"))
+        if ch == "y":
+            # Session-only: detection is a heuristic, do not persist it.
+            apply_proxy_session(detected)
+            success(t("proxy_set") + " " + detected + "  " + t("proxy_session_only"))
+        elif ch == "r":
+            apply_proxy(detected)
+            success(t("proxy_set") + " " + detected)
+        elif ch == "p":
+            proxy_menu()
+        # "" = skip: continue without a proxy
     else:
         console.print()
-        console.print(Panel("[dim]No proxy configured.[/dim]\n  Press [bold cyan]P[/bold cyan] to set a proxy   or   [bold]Enter[/bold] to skip", border_style="dim", title="[dim]Proxy[/dim]", padding=(0,2)))
+        console.print(
+            Panel(
+                "[dim]" + t("proxy_none") + "[/dim]\n  " + t("proxy_press_p"),
+                border_style="dim",
+                title="[dim]Proxy[/dim]",
+                padding=(0, 2),
+            )
+        )
         while True:
             ch = Prompt.ask("  [bold yellow]> (Enter / p)[/bold yellow]", default="").strip().lower()
             if ch in ("", "p"):
                 break
-            warn("Invalid input \u2014 press Enter to skip or P to set proxy.")
+            warn("Invalid input — press Enter to skip or P to set proxy.")
         if ch == "p":
             proxy_menu()
+

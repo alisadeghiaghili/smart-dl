@@ -168,6 +168,11 @@ _EN = {
     "proxy_retry": "Clear proxy and retry without it?",
     "proxy_active": "Active proxy:",
     "proxy_none": "No proxy configured.",
+    "proxy_detected": "Detected active proxy:",
+    "proxy_detected_desc": "Press [bold]Enter[/bold] to skip  ·  [bold]y[/bold] use for this session  ·  [bold]r[/bold] use & remember  ·  [bold]P[/bold] configure",
+    "proxy_detected_invalid": "Invalid input — Enter to skip, y to use for this session, r to use & remember, P to configure.",
+    "proxy_session_only": "(this session only)",
+    "proxy_auto_detected": "Auto-detected active proxy (listening):",
     "proxy_press_p": "Press [bold cyan]P[/bold cyan] to set a proxy   or   [bold]Enter[/bold] to skip",
     "proxy_press_p_change": "Press [bold]P[/bold] to change / clear   or   Enter to continue",
 
@@ -365,6 +370,11 @@ _FA = {
     "proxy_retry": "پروکسی پاک شود و بدون آن تلاش شود؟",
     "proxy_active": "پروکسی فعال:",
     "proxy_none": "هیچ پروکسی تنظیم نشده است.",
+    "proxy_detected": "پروکسی فعال شناسایی شد:",
+    "proxy_detected_desc": "برای رد شدن Enter · برای استفاده فقط در این نشست y · برای استفاده و ذخیره r · برای تنظیم دستی P",
+    "proxy_detected_invalid": "ورودی نامعتبر — Enter برای رد شدن، y برای استفاده در این نشست، r برای استفاده و ذخیره، P برای تنظیم دستی.",
+    "proxy_session_only": "(فقط این نشست)",
+    "proxy_auto_detected": "پروکسی فعال شناسایی شد (در حال اجرا):",
     "proxy_press_p": "کلید P را برای تنظیم پروکسی یا Enter را برای رد شدن فشار دهید",
     "proxy_press_p_change": "کلید P را برای تغییر/حذف یا Enter را برای ادامه فشار دهید",
 
