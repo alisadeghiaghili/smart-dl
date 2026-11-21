@@ -125,7 +125,7 @@ def do_download(
 
 # ─── Sidebar ──────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.image("https://img.shields.io/badge/SmartDL-v" + VERSION + "-cyan?style=for-the-badge", use_container_width=True)
+    st.image("https://img.shields.io/badge/SmartDL-v" + VERSION + "-cyan?style=for-the-badge", width="stretch")
     st.markdown("---")
 
     # Settings
@@ -208,12 +208,15 @@ if "info" in st.session_state:
             st.write(f"**Views:** {views:,}")
 
     with col2:
-        # Thumbnail
+        # Thumbnail (a failing remote fetch must not break the page)
         thumbs = info.get("thumbnails", [])
         if thumbs:
             best = _best_thumbnail(thumbs)
             if best and best.get("url"):
-                st.image(best["url"], use_container_width=True)
+                try:
+                    st.image(best["url"], width="stretch")
+                except Exception:
+                    st.caption("Thumbnail unavailable")
 
     st.markdown("---")
 
@@ -299,7 +302,7 @@ if "info" in st.session_state:
                 embed_thumbnail = st.checkbox("Embed Thumbnail", help="Embed the video thumbnail as the cover art for the downloaded file.")
 
         # Download button
-        if st.button("⬇️ Download", type="primary", use_container_width=True):
+        if st.button("⬇️ Download", type="primary", width="stretch"):
             with st.spinner("Downloading..."):
                 clip_val = clip or None
                 success = do_download(
@@ -323,7 +326,36 @@ with tab1:
     col1, col2, col3 = st.columns(3)
     with col1:
         if st.button("▶️ Start Queue", disabled=not bool(queue)):
-            st.info("Queue processing started")
+            if st.session_state.get("queue_running"):
+                st.warning("Queue is already running — check the status below.")
+            else:
+                import threading
+
+                from smart_dl.commands.downloads import queue_download_item
+                from smart_dl.core.paths import get_default_download_dir
+                from smart_dl.core.queue import process_queue
+                from smart_dl.ui.progress import stop_event
+
+                out = get_default_download_dir()
+                out.mkdir(parents=True, exist_ok=True)
+
+                def _run_queue():
+                    try:
+                        res = process_queue(
+                            lambda item: queue_download_item(item, out),
+                            should_stop=stop_event.is_set,
+                        )
+                        st.session_state["queue_result"] = res
+                    except Exception as exc:  # noqa: BLE001 — surface, don't crash thread
+                        st.session_state["queue_result"] = {"error": str(exc)[:200]}
+                    finally:
+                        st.session_state["queue_running"] = False
+                        st.session_state["queue_dirty"] = True
+
+                st.session_state.pop("queue_result", None)
+                st.session_state["queue_running"] = True
+                threading.Thread(target=_run_queue, daemon=True).start()
+                st.info("Queue processing started in the background…")
     with col2:
         if st.button("🗑️ Clear Queue", disabled=not bool(queue)):
             clear_queue()
@@ -331,6 +363,20 @@ with tab1:
             st.rerun() # Refresh to update button state
     with col3:
         st.metric("Pending", get_queue_stats()["pending"])
+
+    if st.session_state.get("queue_running"):
+        st.caption("⏳ Queue is running — interact with the page again to refresh the status.")
+    result = st.session_state.get("queue_result")
+    if isinstance(result, dict) and "error" in result:
+        st.error("Queue run failed: " + str(result["error"]))
+    elif isinstance(result, dict) and result.get("processed"):
+        st.success(
+            f"Queue run finished: {result['completed']} ok, {result['failed']} failed"
+            + (", stopped early" if result.get("stopped") else "")
+        )
+    if st.session_state.get("queue_dirty"):
+        st.session_state.pop("queue_dirty", None)
+        st.rerun()
 
     if queue:
 
