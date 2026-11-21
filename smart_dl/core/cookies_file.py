@@ -74,6 +74,8 @@ def load_netscape_cookies(path: Optional[str] = None) -> Tuple[bool, str]:
         jar.load(ignore_discard=True, ignore_expires=True)
     except Exception as exc:  # noqa: BLE001
         return False, f"parse error: {exc}"
+    if len(jar) == 0:
+        return False, "no cookies parsed — is this a Netscape cookies.txt file?"
     return True, f"{len(jar)} cookies from {file_path}"
 
 

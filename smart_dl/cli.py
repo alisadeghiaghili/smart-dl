@@ -550,15 +550,16 @@ def run_cli() -> None:
 
     if args.cookies_file:
         from smart_dl.core.cookies_file import load_netscape_cookies, set_cookies_file
-        from smart_dl.ui import error, success
+        from smart_dl.ui import error, success, warn
 
-        set_cookies_file(args.cookies_file)
+        # Validate BEFORE persisting: a typo must not poison config.json.
         ok, msg = load_netscape_cookies(args.cookies_file)
-        if ok:
-            success("Cookies: " + msg)
-        else:
+        if not ok:
             error("Cookies file: " + msg)
             sys.exit(1)
+        if not set_cookies_file(args.cookies_file):
+            warn("Cookies file validated, but saving the path failed.")
+        success("Cookies: " + msg)
 
     if args.log:
         from smart_dl.core.logging import setup_logging
