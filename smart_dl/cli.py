@@ -619,7 +619,12 @@ def run_cli() -> None:
         )
         return
     if args.history:
-        _handle_history(args.history)
+        _handle_history(
+            args.history,
+            sort_by=args.sort,
+            filter_by=args.filter,
+            out_folder=Path(args.output) if args.output else None,
+        )
         return
     if args.list:
         from smart_dl.core.manager import list_downloads
