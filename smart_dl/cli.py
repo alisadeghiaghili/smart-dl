@@ -340,6 +340,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Subscriptions
     parser.add_argument("--subscribe", type=str, default=None, help="Subscribe to channel/playlist URL")
+    parser.add_argument(
+        "--auto-dl",
+        action="store_true",
+        help="With --subscribe: auto-download new uploads (per-subscription auto_download)",
+    )
     parser.add_argument("--unsubscribe", type=int, default=None, help="Unsubscribe by ID")
     parser.add_argument("--my-subs", action="store_true", help="List your subscriptions")
     parser.add_argument(
@@ -587,8 +592,12 @@ def run_cli() -> None:
     if args.smart_mode and not args.urls:
         return
 
+    if getattr(args, "auto_dl", False) and not args.subscribe:
+        from smart_dl.ui import warn
+
+        warn("--auto-dl only applies with --subscribe; ignoring.")
     if args.subscribe:
-        handle_subscribe(args.subscribe)
+        handle_subscribe(args.subscribe, auto_dl=bool(args.auto_dl))
         return
     if args.unsubscribe:
         handle_unsubscribe(args.unsubscribe)
