@@ -34,20 +34,59 @@ def _config_path() -> Path:
     return get_config_path()
 
 
+_corrupt_warned = False
+
+
+def _quarantine_corrupt_config(path: Path) -> None:
+    """Rename an unreadable config aside so it is not silently overwritten.
+
+    Warns the user once per process.  The next ``save_config`` would
+    otherwise replace the corrupt file with a near-empty dict and all
+    settings (proxy, cookies, subscriptions dir, ...) would be lost
+    without a trace.
+    """
+    global _corrupt_warned
+    if not path.exists():
+        return
+    try:
+        import time as _time
+
+        backup = path.with_name(f"{path.name}.corrupt-{int(_time.time())}")
+        os.replace(str(path), str(backup))
+    except OSError:
+        return
+    if not _corrupt_warned:
+        _corrupt_warned = True
+        try:
+            from smart_dl.ui import warn
+
+            warn(
+                "config.json was corrupt — moved it to "
+                + str(backup)
+                + " and starting with empty settings."
+            )
+        except Exception:  # noqa: BLE001 — never fail on the warning path
+            pass
+
+
 def load_config() -> dict[str, Any]:
     """Load configuration from disk.
 
     Returns
     -------
     dict
-        Parsed JSON object. Empty dict if the file is missing or invalid.
+        Parsed JSON object. Empty dict if the file is missing or invalid
+        (a corrupt file is quarantined with a warning first).
     """
     path = _config_path()
     try:
         with path.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
         return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, ValueError):
+    except (json.JSONDecodeError, ValueError):
+        _quarantine_corrupt_config(path)
+        return {}
+    except OSError:
         return {}
 
 

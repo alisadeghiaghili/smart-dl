@@ -44,9 +44,12 @@ def ensure_utf8_stdio() -> None:
         encoding = getattr(stream, "encoding", None)
         if not encoding or str(encoding).lower().replace("-", "") == "utf8":
             continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError, OSError):
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
             continue
 
     if sys.platform == "win32":

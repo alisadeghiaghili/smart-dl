@@ -150,8 +150,47 @@ def queue_download_item(item: dict, out_folder: Path) -> bool:
     return bool(download_yt(url, out, str(fmt), is_audio))
 
 
-def process_urls(urls: List[str], args: Any, out_folder: Path) -> None:
-    """Process all URLs passed to CLI; exit 1 when any download failed.
+def _download_single_url(url: str, args: Any, out_folder: Path) -> bool:
+    """Dispatch one URL; CLI-only pre-steps (subtitles/thumbnail) first."""
+    from smart_dl.extractors.dispatch import dispatch_url_download
+    from smart_dl.extractors.subtitles import (
+        download_subtitles_for_video,
+        list_subtitles,
+    )
+
+    if args.list_subs:
+        title, subs, auto_subs = list_subtitles(url)
+        if title:
+            print(f"\nSubtitles for: {title}")
+            if subs:
+                print("Manual subtitles:")
+                for lang in sorted(subs.keys()):
+                    print(f"  - {lang}")
+            if auto_subs:
+                print("Auto-generated subtitles:")
+                for lang in sorted(auto_subs.keys()):
+                    print(f"  - {lang}")
+        return True
+
+    if args.subtitles:
+        if args.subtitles.lower() == "all":
+            download_subtitles_for_video(url, out_folder, langs=None, embed=args.embed_subs)
+        else:
+            langs = [part.strip() for part in args.subtitles.split(",")]
+            download_subtitles_for_video(url, out_folder, langs=langs, embed=args.embed_subs)
+        return True
+
+    if args.thumbnail:
+        from smart_dl.extractors.youtube import download_thumbnail
+
+        download_thumbnail(url, out_folder)
+        return True
+
+    return dispatch_url_download(url, args, out_folder)
+
+
+def process_urls(urls: List[str], args: Any, out_folder: Path) -> int:
+    """Process all URLs passed to the CLI.
 
     Parameters
     ----------
@@ -164,18 +203,15 @@ def process_urls(urls: List[str], args: Any, out_folder: Path) -> None:
 
     Returns
     -------
-    None
+    int
+        Number of failed downloads (0 = all good).
     """
-    import sys
-
-    from smart_dl.extractors.dispatch import dispatch_url_download
-    from smart_dl.ui import error, success, warn
+    from smart_dl.ui import error, warn
 
     failures = 0
     for url in urls:
         try:
-            ok = dispatch_url_download(url, args, out_folder)
-            if not ok:
+            if not _download_single_url(url, args, out_folder):
                 failures += 1
         except KeyboardInterrupt:
             warn("Interrupted.")
@@ -183,13 +219,4 @@ def process_urls(urls: List[str], args: Any, out_folder: Path) -> None:
         except Exception as exc:  # noqa: BLE001 — isolate per-URL failures
             error(f"Error: {str(exc)[:200]}")
             failures += 1
-
-    if failures:
-        from smart_dl.lang import t
-        from smart_dl.ui import error
-
-        error(t("cli_download_failed", n=failures))
-        sys.exit(1)
-    from smart_dl.lang import t
-
-    success(t("cli_all_done"))
+    return failures

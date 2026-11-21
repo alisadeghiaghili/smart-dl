@@ -28,6 +28,11 @@ from smart_dl.ui.progress import _progress_ctx, make_progress, stop_event, yt_ho
 class YTLogger:
     """yt-dlp logger that filters noise and shows clean messages."""
 
+    def __init__(self, host: str = "") -> None:
+        # Host of the download in flight, so the DNS "giving up" panel can
+        # name the failing host instead of assuming YouTube (v2.5.3 fix).
+        self.host = host or ""
+
     def debug(self, msg: str) -> None:
         pass
 
@@ -42,7 +47,7 @@ class YTLogger:
         _ml = msg.lower()
         if any(x in _ml for x in DNS_KEYWORDS):
             if "giving up" in _ml:
-                show_no_internet_panel(host="www.youtube.com")
+                show_no_internet_panel(host=self.host or "the server")
                 return
             m = re.search(r"[Rr]etrying.*?\((\d+)/(\d+)\)", msg)
             if m:
@@ -120,6 +125,7 @@ def build_yt_opts(
     maxr: Optional[int] = None,
     frags: Optional[int] = None,
     rate_limit: Optional[int] = None,
+    host: str = "",
 ) -> Dict[str, Any]:
     """Build standard yt-dlp download options.
 
@@ -144,7 +150,7 @@ def build_yt_opts(
         "concurrent_fragment_downloads": frags,
         "socket_timeout": 30,
         "http_chunk_size": 10 * 1024 * 1024,
-        "logger": YTLogger(),
+        "logger": YTLogger(host=host),
         "progress_hooks": [yt_hook],
         "merge_output_format": "mp4" if (not is_audio and "+" in fmt) else None,
         "quiet": True,
@@ -193,7 +199,7 @@ def get_media_formats(url: str) -> Optional[Dict[str, Any]]:
         "no_warnings": True,
         "listformats": False,
         "noplaylist": True,
-        "logger": YTLogger(),
+        "logger": YTLogger(host=urlparse(url).netloc or ""),
     }
     prx = get_current_proxy()
     if prx:
@@ -282,7 +288,10 @@ def download_single(
         + "-thread fragments"
     )
 
-    opts = build_yt_opts(out_folder, fmt=fmt, is_audio=is_audio, maxr=maxr, frags=frags)
+    opts = build_yt_opts(
+        out_folder, fmt=fmt, is_audio=is_audio, maxr=maxr, frags=frags,
+        host=urlparse(url).netloc or "",
+    )
 
     def _do_download() -> None:
         with yt_dlp.YoutubeDL(opts) as ydl:

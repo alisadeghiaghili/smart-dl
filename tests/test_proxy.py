@@ -306,8 +306,6 @@ class TestProtocolProbes:
         return server, thread, server.getsockname()[1]
 
     def test_socks5_greeting_accepted(self):
-        import socket
-
         def handler(conn):
             conn.recv(16)
             conn.sendall(b"\x05\x00")
@@ -407,6 +405,7 @@ class TestProxyStepConsent:
 
     def _setup(self, tmp_path, monkeypatch, answer: str):
         import rich.prompt
+
         from smart_dl.core import proxy
         from smart_dl.core.config import set_config_path_for_tests
 

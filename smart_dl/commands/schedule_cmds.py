@@ -161,10 +161,3 @@ def handle_subs_check(*, once: bool = True) -> None:
 
     del once
     handle_check_updates()
-
-
-WINDOWS_TASK_SNIPPET = r"""
-# Windows Task Scheduler — nightly SmartDL check (PowerShell)
-# schtasks /Create /TN "SmartDL Night" /SC DAILY /ST 02:30 ^
-#   /TR "powershell -NoProfile -WindowStyle Hidden -Command smart-dl --schedule start --once; smart-dl --check-updates"
-"""

@@ -223,8 +223,16 @@ def main() -> None:
                         try:
                             import requests
 
-                            resp = requests.head(url, timeout=10, allow_redirects=True)
-                            ct = resp.headers.get("Content-Type", "")
+                            from smart_dl.core.proxy import get_current_proxy
+
+                            _prx = get_current_proxy()
+                            _resp = requests.head(
+                                url,
+                                timeout=10,
+                                allow_redirects=True,
+                                proxies={"http": _prx, "https": _prx} if _prx else None,
+                            )
+                            ct = _resp.headers.get("Content-Type", "")
                         except Exception:
                             ct = ""
                         if is_podcast_url(url, ct=ct):

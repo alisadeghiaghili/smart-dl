@@ -14,6 +14,7 @@ from smart_dl import VERSION
 from smart_dl.commands.diagnose import print_diagnostics as _print_diagnostics
 from smart_dl.commands.downloads import (
     count_failure,
+    process_urls,
     queue_download_item,
     resolve_education_max_lessons,
 )
@@ -36,11 +37,11 @@ from smart_dl.commands.wave_features import (
     handle_set_cookie_browser,
     handle_update_ytdlp,
 )
-from smart_dl.extractors.dispatch import dispatch_url_download
 
 __all__ = [
     "build_parser",
     "count_failure",
+    "process_urls",
     "queue_download_item",
     "resolve_education_max_lessons",
     "run_cli",
@@ -428,44 +429,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _download_single_url(url: str, args, out_folder: Path) -> bool:
-    """Dispatch one URL; CLI-only pre-steps (subtitles/thumbnail) first."""
-    from smart_dl.extractors.subtitles import (
-        download_subtitles_for_video,
-        list_subtitles,
-    )
-
-    if args.list_subs:
-        title, subs, auto_subs = list_subtitles(url)
-        if title:
-            print(f"\nSubtitles for: {title}")
-            if subs:
-                print("Manual subtitles:")
-                for lang in sorted(subs.keys()):
-                    print(f"  - {lang}")
-            if auto_subs:
-                print("Auto-generated subtitles:")
-                for lang in sorted(auto_subs.keys()):
-                    print(f"  - {lang}")
-        return True
-
-    if args.subtitles:
-        if args.subtitles.lower() == "all":
-            download_subtitles_for_video(url, out_folder, langs=None, embed=args.embed_subs)
-        else:
-            langs = [part.strip() for part in args.subtitles.split(",")]
-            download_subtitles_for_video(url, out_folder, langs=langs, embed=args.embed_subs)
-        return True
-
-    if args.thumbnail:
-        from smart_dl.extractors.youtube import download_thumbnail
-
-        download_thumbnail(url, out_folder)
-        return True
-
-    return dispatch_url_download(url, args, out_folder)
-
-
 def run_cli() -> None:
     """Run SmartDL in CLI mode.
 
@@ -583,6 +546,11 @@ def run_cli() -> None:
         enable_portable_mode()
         success("Portable mode enabled 🎒.")
 
+    if (args.default_quality or args.default_format) and not args.smart_mode:
+        from smart_dl.ui import warn
+
+        warn("--default-quality / --default-format only apply with --smart-mode on/off; ignoring.")
+
     if not handle_smart_mode_flag(
         args.smart_mode,
         default_quality=args.default_quality,
@@ -670,30 +638,17 @@ def run_cli() -> None:
         print(f"Error: cannot create output directory {out_folder}: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    failures = 0
-    for url in urls:
-        try:
-            if not _download_single_url(url, args, out_folder):
-                failures += 1
-        except KeyboardInterrupt:
-            from smart_dl.ui import warn
+    from smart_dl.lang import t
 
-            warn("Interrupted.")
-            break
-        except Exception as exc:  # noqa: BLE001
-            from smart_dl.ui import error
-
-            error(f"Error: {str(exc)[:200]}")
-            failures += 1
-
+    failures = process_urls(urls, args, out_folder)
     if failures:
         from smart_dl.ui import error
 
-        error(f"Finished with {failures} failed download(s).")
+        error(t("cli_download_failed", n=failures))
         sys.exit(1)
     from smart_dl.ui import success
 
-    success("All done!")
+    success(t("cli_all_done"))
 
 
 def print_diagnostics_safe() -> None:

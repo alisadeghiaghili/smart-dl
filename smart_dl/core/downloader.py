@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict
+from urllib.parse import urlparse
 
 import yt_dlp
 
@@ -339,7 +340,7 @@ def download_with_features(url, out_folder, fmt="bestvideo+bestaudio/best",
 
     opts = build_download_opts(fmt=fmt, is_audio=is_audio, **kwargs)
     opts["outtmpl"] = str(out_folder / "%(title)s [%(format_id)s].%(ext)s")
-    opts["logger"] = _YTLogger()
+    opts["logger"] = _YTLogger(host=urlparse(url).netloc or "")
     opts["progress_hooks"] = [yt_hook]
     opts["quiet"] = True
     opts["no_progress"] = True

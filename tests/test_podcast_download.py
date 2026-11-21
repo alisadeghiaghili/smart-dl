@@ -114,9 +114,8 @@ def test_download_episodes_all_ok(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_download_episodes_cancelled_reports_failure(tmp_path: Path, monkeypatch) -> None:
-    from smart_dl.ui.progress import stop_event
-
     from smart_dl.extractors import podcast
+    from smart_dl.ui.progress import stop_event
 
     def _cancel(u, o, f=None):
         stop_event.set()

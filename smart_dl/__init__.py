@@ -8,10 +8,6 @@ import sys
 from importlib.util import find_spec
 from typing import Callable, Dict, List, Optional
 
-VERSION = "3.19.0"
-
-__all__ = ["VERSION", "ensure_deps", "deps_available", "missing_deps"]
-
 # Guard the console on import so *every* entry point (python smart_dl.py,
 # -m smart_dl, the smart-dl script, the frozen EXE, ad-hoc scripts and
 # tests) can print the UI's glyphs (☕ · ✓ ⚠ →, Persian text) without
@@ -19,6 +15,10 @@ __all__ = ["VERSION", "ensure_deps", "deps_available", "missing_deps"]
 from smart_dl.ui.stdio import ensure_utf8_stdio as _ensure_utf8_stdio
 
 _ensure_utf8_stdio()
+
+VERSION = "3.19.0"
+
+__all__ = ["VERSION", "ensure_deps", "deps_available", "missing_deps"]
 
 _RUNTIME_DEPS: Dict[str, str] = {
     "yt_dlp": "yt-dlp",
