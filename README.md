@@ -1,4 +1,4 @@
-# SmartDL v3.19.0
+# SmartDL v3.20.0
 
 > **bad connection? hold my retry loop.**
 
@@ -188,15 +188,19 @@ smart-dl --queue add URL1 URL2
 smart-dl --queue start
 
 # Night scheduler + unattended subscription check
-# Windows Task Scheduler example (PowerShell):
-#   smart-dl --schedule start --once
-#   smart-dl --subs-check
+# --schedule start --once: download the due jobs and exit
+# (Windows Task Scheduler example, PowerShell):
+#   schtasks /Create /TN "SmartDL Night" /SC DAILY /ST 02:30 ^
+#     /TR "powershell -NoProfile -WindowStyle Hidden -Command smart-dl --schedule start --once; smart-dl --subs-check"
 smart-dl --schedule add "https://youtube.com/watch?v=abc" --at 02:30
 smart-dl --schedule start --once
 smart-dl --subs-check
 
-smart-dl --queue add URL1 URL2 URL3
+smart-dl --queue add URL1 URL2 URL3            # queue at best quality
+smart-dl -q 720 --queue add URL1 URL2          # queue at 720p
+smart-dl --audio-only --queue add URL1         # queue audio-only
 smart-dl --queue start
+smart-dl --queue start -o D:\Videos             # explicit output folder
 smart-dl --queue pause
 smart-dl --queue resume
 smart-dl --queue list
@@ -209,8 +213,9 @@ smart-dl --history stats
 
 # Subscriptions
 smart-dl --subscribe https://youtube.com/@channel
+smart-dl --subscribe https://youtube.com/@channel --auto-dl   # auto-download new uploads
 smart-dl --check-updates          # list new uploads
-# SMARTDL_SUBS_AUTODL=1 smart-dl --check-updates  # also download them
+# SMARTDL_SUBS_AUTODL=1 smart-dl --check-updates  # also download them (all subs)
 smart-dl --my-subs
 
 # Smart Mode

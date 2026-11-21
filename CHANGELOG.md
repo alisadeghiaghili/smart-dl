@@ -3,6 +3,41 @@
 All notable changes to SmartDL are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [3.20.0] - 2026-11-21
+
+### Added
+- UTF-8 console guard at package import time: `python smart_dl.py` / `python -m smart_dl` no longer crash with `UnicodeEncodeError` on legacy Windows consoles (cp1252 English, cp1256 Persian) — the frozen EXE already had a local guard; it is now shared (`smart_dl/ui/stdio.py`) and covers every entry point
+- Protocol-aware auto-detection of a running localhost proxy (SOCKS5 greeting / HTTP CONNECT reply) at startup; a plain web server on a candidate port is never mistaken for a proxy. Generic 8080/1080 ports are manual-only
+- Cookie settings menu v2: numbered options for browser source, Netscape `cookies.txt` path, export guide, and clear-all; `session_with_browser_cookies` falls back to the configured `cookies.txt` when browser extraction fails (domain filter applies to both sources)
+- `--subscribe URL --auto-dl` — per-subscription auto-download was documented but unreachable from the CLI
+- Web GUI queue processing: «Start Queue» runs the real queue in a background thread with status feedback
+- CI startup smoke on legacy consoles (real code page 437 on Windows runners, forced cp1252 on Linux)
+
+### Changed
+- **Smart Mode is live again:** saved preferences (quality, container, audio, embeds, SponsorBlock) are now applied to every CLI/queue/web download. Before, prefs were saved but never reached yt-dlp (dead `apply_smart_mode`)
+- `--schedule start --once` now downloads the due jobs and exits (the documented nightly Task Scheduler flow). Before it only enqueued them, so nothing was ever downloaded
+- `process_due` keeps each scheduled job's stored format/audio instead of discarding them
+- `--queue add` stores the `-q` quality token and `--audio-only` flag; `--queue start` honors `-o`; the queue routes YouTube/Aparat playlists and torrent/gallery URLs to their dedicated handlers (Aparat playlists in a queue always failed before)
+- YouTube playlists in CLI/queue runs no longer open interactive menus (EOFError crash on closed stdin); the given quality is applied to every video
+- SponsorBlock actually cuts sponsor segments: wired through the `SponsorBlock` + `ModifyChapters` postprocessors (the old `sponsorblock_mark`/`remove_sponsorblock` options are CLI-only in yt-dlp and were silently ignored on the Python API)
+- Podcast downloads: bounded retry (same 30-minute budget as the rest of the app, was an unbounded loop), honest success counting (a cancelled/failed batch no longer reports «Downloaded N/N»), stale `podcast_raw*` files from earlier failed runs are cleared before a new download
+- `--history re-download ID` routes through the extractor registry (was YouTube-only), honors `-o`/portable defaults (was hard-coded `~/Downloads/SmartDL`), reuses the stored audio flag, and exits 1 on failure
+- `--history list` honors the documented `--sort`/`--filter` flags (they were parsed but ignored)
+- `streamlit` web extra pinned to `>=1.36` (the `use_container_width` API was removed upstream)
+
+### Fixed
+- `--cookies-file` validates before persisting — a typo no longer poisons `config.json`; zero-cookie files are rejected with a hint
+- Corrupt `config.json` is quarantined to `config.json.corrupt-<timestamp>` with a warning instead of being silently overwritten by the next save
+- DNS "giving up" panel names the failing host again (hard-coded `www.youtube.com` regressed the v2.5.3 fix)
+- Generic-fallback `HEAD` probe uses the active proxy (it failed on every censored network and hid the podcast fallback)
+- `parallel_download_results`: one `requests.Session` per item (two concurrent items shared a non-thread-safe session)
+- `--default-quality`/`--default-format` without `--smart-mode` warn instead of being silently ignored
+- `set_cookie_browser`/`clear_cookie_browser`/cookie-menu saves surface config-save failures instead of printing success
+- Coursera live test skips when `coursera.org` is unreachable (was a 4-minute hard failure)
+- Removed dead code: duplicated CLI URL loop (consolidated in `commands.downloads.process_urls`), `WINDOWS_TASK_SNIPPET`, `cookie_keeping` key
+- Removed local scratch files (`rel_315..318.md`, `diag_proxy.py`)
+- README_fa synced with README (license, honest platform table, wave 1–4 features); fixed «اسپانсор» typo
+
 ## [3.19.0] - 2026-09-22
 
 ### Added

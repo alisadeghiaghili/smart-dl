@@ -18,7 +18,7 @@ Each item is designed for TDD and a weekly-sized PR.
 | R10 | Local HTTP API | Done — `--api` localhost + optional `api_token` |
 | R11 | aria2 RPC | Done — `--aria2-rpc` + `aria2_rpc_url` |
 | C-Auth | Cookie browser defaults | Done — `--set-cookie-browser` + diagnose |
-| R12 | Full FA i18n coverage | Partial — CLI keys added + EN↔FA parity test; more strings remain |
+| R12 | Full FA i18n coverage | Partial — cookie/proxy menus localized in 3.20; installer, settings, smart-mode and queue list/stats strings still English-only (EN↔FA key parity enforced in CI) |
 
 ## Execution plan (ordered PRs)
 
@@ -85,7 +85,7 @@ Definition of Done (DoD) for every feature PR:
 |-------|----|----------|-------|
 | 11 | **R9** | separate repo `smartdl-firefox-extension` | MV3 extension; POST URL to `R10` API; no cookie scraping in extension |
 | 12 | **Quality debt** | `test: integration download fixtures` | Offline HTML/RSS fixtures for education/podcast/castbox; raise coverage floor 35→50 |
-| 13 | **Web UI** | decision PR | Either deprecate `web.py` in README **or** one PR to wire it to `commands` + tests. Do not leave 0% orphan module claimed as product. |
+| 13 | **Web UI** | Wired in 3.20 | Real queue processing (background thread) + AppTest smoke; streamlit pinned `>=1.36`. Known limits: the analyzer runs with `noplaylist` (playlist URL → first video), downloads run in the Streamlit worker thread, non-YouTube platforms fall through to `download_with_features`. |
 
 ---
 

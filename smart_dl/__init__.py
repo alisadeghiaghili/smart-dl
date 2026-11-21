@@ -16,7 +16,7 @@ from smart_dl.ui.stdio import ensure_utf8_stdio as _ensure_utf8_stdio
 
 _ensure_utf8_stdio()
 
-VERSION = "3.19.0"
+VERSION = "3.20.0"
 
 __all__ = ["VERSION", "ensure_deps", "deps_available", "missing_deps"]
 
