@@ -600,7 +600,13 @@ def run_cli() -> None:
         return
 
     if args.queue:
-        _handle_queue(args.queue, queue_download_item)
+        _handle_queue(
+            args.queue,
+            queue_download_item,
+            out_folder=Path(args.output) if args.output else None,
+            default_fmt=str(args.quality or "best"),
+            is_audio=bool(args.audio_only),
+        )
         return
     if args.history:
         _handle_history(args.history)

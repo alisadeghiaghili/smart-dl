@@ -68,6 +68,7 @@ def dispatch_url_download(url: str, args: Any, out_folder: Path) -> bool:
                 audio_only=is_audio,
                 quality=str(getattr(args, "quality", "best") or "best"),
                 audio_format=str(getattr(args, "audio_format", "mp3") or "mp3"),
+                interactive=False,
             )
         )
 

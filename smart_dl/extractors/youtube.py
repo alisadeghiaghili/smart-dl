@@ -173,6 +173,7 @@ def handle_playlist(
     audio_only: bool = False,
     quality: str = "best",
     audio_format: str = "mp3",
+    interactive: bool = True,
 ) -> bool:
     """Handle YouTube playlist download.
 
@@ -188,6 +189,10 @@ def handle_playlist(
         Quality selector.
     audio_format : str, optional
         Audio codec format.
+    interactive : bool, optional
+        ``False`` for CLI/queue runs (closed stdin): no quality menu,
+        no retry prompt — the given ``quality``/``audio_only`` are used
+        as-is for every video.
 
     Returns
     -------
@@ -238,32 +243,37 @@ def handle_playlist(
         border_style="cyan", title="[bold cyan] Playlist: " + urlparse(url).netloc + "[/bold cyan]", padding=(0,2)
     ))
 
-    t = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0,2))
-    t.add_column(style="bold cyan", width=4, justify="right")
-    t.add_column(style="white")
-    t.add_column(style="dim")
-    t.add_row("1", "Same quality for all",   "Choose once \u2014 download all")
-    t.add_row("2", "Ask per video",          "Choose quality for each video individually")
-    t.add_row("0", "Cancel", "")
-    console.print(Panel(t, title="[bold cyan]  Download Mode[/bold cyan]",
-                        border_style="cyan", padding=(0,1)))
-    mode = Prompt.ask("  [bold yellow]Select[/bold yellow]", default="1").strip()
-    if mode == "0":
-        return False
+    if not interactive:
+        # CLI / queue: no menus — apply the given quality to every video.
+        mode = "1"
+        shared_fmt, shared_is_audio = fmt, audio_only
+    else:
+        t = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0,2))
+        t.add_column(style="bold cyan", width=4, justify="right")
+        t.add_column(style="white")
+        t.add_column(style="dim")
+        t.add_row("1", "Same quality for all",   "Choose once \u2014 download all")
+        t.add_row("2", "Ask per video",          "Choose quality for each video individually")
+        t.add_row("0", "Cancel", "")
+        console.print(Panel(t, title="[bold cyan]  Download Mode[/bold cyan]",
+                            border_style="cyan", padding=(0,1)))
+        mode = Prompt.ask("  [bold yellow]Select[/bold yellow]", default="1").strip()
+        if mode == "0":
+            return False
 
-    shared_fmt, shared_is_audio = None, False
-    if mode == "1":
-        info_msg = "Fetching format list from first video..."
-        console.print("[dim]  \u00b7 " + info_msg + "[/dim]")
-        first_url = entries[0].get("url") or entries[0].get("webpage_url") or (
-            "https://www.youtube.com/watch?v=" + entries[0].get("id",""))
-        first_info = get_yt_formats(first_url)
-        if not first_info:
-            error("Could not fetch formats.")
-            return False
-        shared_fmt, shared_is_audio = yt_quality_menu(first_info)
-        if shared_fmt is None:
-            return False
+        shared_fmt, shared_is_audio = None, False
+        if mode == "1":
+            info_msg = "Fetching format list from first video..."
+            console.print("[dim]  \u00b7 " + info_msg + "[/dim]")
+            first_url = entries[0].get("url") or entries[0].get("webpage_url") or (
+                "https://www.youtube.com/watch?v=" + entries[0].get("id",""))
+            first_info = get_yt_formats(first_url)
+            if not first_info:
+                error("Could not fetch formats.")
+                return False
+            shared_fmt, shared_is_audio = yt_quality_menu(first_info)
+            if shared_fmt is None:
+                return False
 
     skipped = []
     for i, entry in enumerate(entries, 1):
@@ -325,10 +335,16 @@ def handle_playlist(
     console.print(Panel(st, title="[bold yellow]  Skipped Videos[/bold yellow]",
                         border_style="yellow", padding=(0,1)))
 
-    retry = Prompt.ask(
-        "  [bold yellow]Retry skipped videos?[/bold yellow] [dim](y / n)[/dim]",
-        default="n"
-    ).strip().lower()
+    if not interactive:
+        return False
+
+    try:
+        retry = Prompt.ask(
+            "  [bold yellow]Retry skipped videos?[/bold yellow] [dim](y / n)[/dim]",
+            default="n"
+        ).strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        return False
     if retry != "y":
         return False
 

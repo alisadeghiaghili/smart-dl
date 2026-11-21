@@ -90,10 +90,10 @@ def queue_download_item(item: dict, out_folder: Path) -> bool:
     url = item["url"]
     info(f"Queue #{item.get('id')}: {url[:80]}")
     stop_event.clear()
-    fmt = item.get("format_str") or "best"
+    # Rows store a quality token ("best", "720", "4k", ...) — map it to a
+    # yt-dlp format selector here (quality_to_format falls back to best).
+    fmt = quality_to_format(str(item.get("format_str") or "best"))
     is_audio = bool(item.get("is_audio"))
-    if fmt in ("best", "", None):
-        fmt = quality_to_format("best")
 
     out = Path(out_folder)
     kind = resolve_extractor_kind(url)
@@ -106,6 +106,32 @@ def queue_download_item(item: dict, out_folder: Path) -> bool:
         from smart_dl.extractors.podcast import download_podcast_url
 
         return bool(download_podcast_url(url, out))
+    if kind == ExtractorKind.PLAYLIST_APARAT:
+        from smart_dl.extractors.aparat import handle_aparat_playlist
+
+        return bool(handle_aparat_playlist(url, out))
+    if kind == ExtractorKind.PLAYLIST_YOUTUBE:
+        from smart_dl.extractors.youtube import handle_playlist
+
+        return bool(
+            handle_playlist(
+                url,
+                out,
+                audio_only=is_audio,
+                quality=str(item.get("format_str") or "best"),
+                interactive=False,
+            )
+        )
+    if kind == ExtractorKind.TORRENT:
+        from smart_dl.extractors.torrent import download_torrent
+
+        download_torrent(url, out)
+        return True
+    if kind == ExtractorKind.GALLERY:
+        from smart_dl.extractors.gallery import download_gallery
+
+        download_gallery(url, out)
+        return True
     if kind == ExtractorKind.APARAT:
         from smart_dl.extractors.aparat import download_aparat
 

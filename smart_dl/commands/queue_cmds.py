@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 __all__ = ["handle_queue"]
 
 
-def handle_queue(cmds: Optional[Sequence[str]], download_item: Callable[..., bool]) -> None:
+def handle_queue(
+    cmds: Optional[Sequence[str]],
+    download_item: Callable[..., bool],
+    out_folder: Optional[Path] = None,
+    default_fmt: str = "best",
+    is_audio: bool = False,
+) -> None:
     """Handle ``--queue`` subcommands.
 
     Parameters
@@ -16,6 +23,14 @@ def handle_queue(cmds: Optional[Sequence[str]], download_item: Callable[..., boo
         Subcommand tokens, e.g. ``["add", url1, url2]``.
     download_item : Callable
         Function ``(item, out_folder) -> bool`` used by ``start``.
+    out_folder : Path, optional
+        Destination for ``start`` (and the default for ``add`` when the
+        caller has an explicit ``-o``); falls back to the default
+        download directory.
+    default_fmt : str, optional
+        Format selector stored with ``add``ed rows (from ``-q``).
+    is_audio : bool, optional
+        Audio-only flag stored with ``add``ed rows (from ``--audio-only``).
 
     Returns
     -------
@@ -49,7 +64,9 @@ def handle_queue(cmds: Optional[Sequence[str]], download_item: Callable[..., boo
 
             warn("Usage: --queue add URL1 URL2 ...")
             return
-        count = add_to_queue(urls)
+        # Store the quality *token* ("best", "720", "4k", ...) — the
+        # download path maps it to a yt-dlp format selector once.
+        count = add_to_queue(urls, fmt=default_fmt or "best", is_audio=is_audio)
         from smart_dl.lang import t
         from smart_dl.ui import success
 
@@ -61,7 +78,8 @@ def handle_queue(cmds: Optional[Sequence[str]], download_item: Callable[..., boo
         from smart_dl.ui import info, success
         from smart_dl.ui.progress import stop_event
 
-        out_folder = get_default_download_dir()
+        out_folder = out_folder or get_default_download_dir()
+        out_folder = Path(out_folder)
         out_folder.mkdir(parents=True, exist_ok=True)
         info(f"Processing queue → {out_folder}")
 
