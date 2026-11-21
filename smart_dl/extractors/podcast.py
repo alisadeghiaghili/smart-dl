@@ -153,8 +153,12 @@ def _convert_audio(raw_path, out_path, fmt_key):
     return final
 
 
-def download_podcast_url(url, out_folder, fmt_tuple=None):
-    """Download a podcast audio file with retry logic.
+# Same wall-clock retry budget as core.retry.retry_with_backoff (30 min).
+_PODCAST_RETRY_DURATION = 1800.0
+
+
+def download_podcast_url(url, out_folder, fmt_tuple=None) -> bool:
+    """Download a podcast audio file with bounded retry.
 
     Parameters
     ----------
@@ -168,8 +172,12 @@ def download_podcast_url(url, out_folder, fmt_tuple=None):
 
     Returns
     -------
-    None
+    bool
+        ``True`` only when the file was downloaded (and converted, if a
+        conversion format was chosen).
     """
+    import time
+
     stop_event.clear()
     if fmt_tuple is None:
         fmt_tuple = ("Original (no conversion)", "original", "Direct — fastest")
@@ -195,7 +203,15 @@ def download_podcast_url(url, out_folder, fmt_tuple=None):
     }
     if prx: ydl_opts["proxy"] = prx
 
-    raw = out_folder / "podcast_raw"
+    # A previous failed run may have left stale raw files behind — they
+    # must not be mistaken for this download's output.
+    for stale in out_folder.glob("podcast_raw*"):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+
+    start = time.monotonic()
     attempt = 0
     while not stop_event.is_set():
         attempt += 1
@@ -204,42 +220,52 @@ def download_podcast_url(url, out_folder, fmt_tuple=None):
                 ydl.download([url])
 
             candidates = list(out_folder.glob("podcast_raw*"))
-            raw = candidates[0] if candidates else raw
+            if not candidates:
+                error("Download finished but no file was produced.")
+                return False
+            raw = candidates[0]
 
             if fmt_key == "original":
                 suffix = raw.suffix.lstrip(".") or "mp3"
                 out = out_folder / ("podcast." + suffix)
                 raw.rename(out)
                 success("Downloaded: " + out.name)
-            else:
-                if not has_ffmpeg():
-                    error("ffmpeg not found. Install it first (type i at URL prompt).")
-                    warn("Raw file saved: " + str(raw))
-                    return
-                out = out_folder / "podcast"
-                try:
-                    final = _convert_audio(raw, out, fmt_key)
-                    raw.unlink(missing_ok=True)
-                    success("Downloaded: " + final.name)
-                except Exception as e:
-                    _estr = str(e)
-                    if "3199971767" in _estr or "BEF00007" in _estr.upper():
-                        error("ffmpeg could not convert \u2014 file may be DRM-protected or corrupted.")
-                        info("Spotify tracks are DRM-protected and cannot be converted.")
-                        info("Try a different source, or use option 1 (Original) to keep the raw file.")
-                    else:
-                        error("ffmpeg error: " + _estr)
-                    warn("Raw file saved: " + str(raw))
-            return
+                return True
+
+            if not has_ffmpeg():
+                error("ffmpeg not found. Install it first (type i at URL prompt).")
+                warn("Raw file saved: " + str(raw))
+                return False
+            out = out_folder / "podcast"
+            try:
+                final = _convert_audio(raw, out, fmt_key)
+                raw.unlink(missing_ok=True)
+                success("Downloaded: " + final.name)
+                return True
+            except Exception as e:
+                _estr = str(e)
+                if "3199971767" in _estr or "BEF00007" in _estr.upper():
+                    error("ffmpeg could not convert \u2014 file may be DRM-protected or corrupted.")
+                    info("Spotify tracks are DRM-protected and cannot be converted.")
+                    info("Try a different source, or use option 1 (Original) to keep the raw file.")
+                else:
+                    error("ffmpeg error: " + _estr)
+                warn("Raw file saved: " + str(raw))
+                return False
 
         except KeyboardInterrupt:
             warn("Stopped by user.")
-            return
+            return False
         except Exception as e:
-            if stop_event.is_set(): return
+            if stop_event.is_set():
+                return False
             warn("[" + str(attempt) + "] Error: " + str(e)[:120])
-            import time
+            if time.monotonic() - start >= _PODCAST_RETRY_DURATION:
+                error("Gave up after " + str(int(_PODCAST_RETRY_DURATION // 60)) + " min of retries.")
+                return False
             time.sleep(min(attempt * 2, 30))
+
+    return False
 
 
 def download_episodes(
@@ -286,16 +312,22 @@ def download_episodes(
             title = ep.title
         info(f"[{index}/{total or len(selected)}] {(title or url)[:70]}")
         try:
-            download_podcast_url(url, out_folder, fmt_tuple)
-            ok += 1
+            if download_podcast_url(url, out_folder, fmt_tuple):
+                ok += 1
+            else:
+                warn(f"Failed: {title or url[:60]}")
+                failed += 1
         except Exception as exc:
             warn("Failed: " + str(exc)[:80])
             failed += 1
 
     if ok == 0 and failed == 0:
         return False
+    if failed:
+        warn(f"Downloaded {ok}/{ok + failed} episode(s) — {failed} failed → {out_folder}")
+        return False
     success(f"Downloaded {ok}/{ok + failed} episode(s) → {out_folder}")
-    return failed == 0 and ok > 0
+    return True
 
 
 def handle_podcast(url, out_folder, *, max_episodes: int | None = None,
@@ -444,8 +476,7 @@ def handle_podcast(url, out_folder, *, max_episodes: int | None = None,
                     )
                 if sel.isdigit() and 1 <= int(sel) <= len(episodes[:20]):
                     ep = episodes[int(sel) - 1]
-                    download_podcast_url(ep.url, out_folder, fmt)
-                    return True
+                    return bool(download_podcast_url(ep.url, out_folder, fmt))
                 warn("Invalid selection.")
 
         # direct audio
@@ -453,8 +484,7 @@ def handle_podcast(url, out_folder, *, max_episodes: int | None = None,
             fmt = podcast_quality_menu(raw_sz=raw_sz)
             if fmt is None:
                 return False
-            download_podcast_url(url, out_folder, fmt)
-            return True
+            return bool(download_podcast_url(url, out_folder, fmt))
 
     except Exception:
         pass
@@ -481,8 +511,7 @@ def handle_podcast(url, out_folder, *, max_episodes: int | None = None,
         fmt = podcast_quality_menu()
         if fmt is None:
             return False
-        download_podcast_url(url, out_folder, fmt)
-        return True
+        return bool(download_podcast_url(url, out_folder, fmt))
     except Exception as e:
         error("Cannot handle this URL: " + str(e)[:120])
         return False
