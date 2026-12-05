@@ -24,6 +24,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `--history re-download ID` routes through the extractor registry (was YouTube-only), honors `-o`/portable defaults (was hard-coded `~/Downloads/SmartDL`), reuses the stored audio flag, and exits 1 on failure
 - `--history list` honors the documented `--sort`/`--filter` flags (they were parsed but ignored)
 - `streamlit` web extra pinned to `>=1.36` (the `use_container_width` API was removed upstream)
+- Web GUI playlists: pasted playlist URLs now list their videos and download the whole playlist (audio-only toggle) — before, `noplaylist` meant only the first video was analyzed/downloaded
+- Settings, Smart Mode, YouTube-fix, installer, and queue menus localized (EN+FA); coverage floor raised 35 → 45 (measured ~50%)
+
+### Changed (consolidation)
+- One download options builder: `engine.build_yt_opts` and `downloader.build_download_opts` were two drifted copies; consolidated on `build_download_opts` (`engine.download_single` and `download_with_features` both use it, retries capped identically). `--quiet` now means no UI output (no progress bar)
 
 ### Fixed
 - `--cookies-file` validates before persisting — a typo no longer poisons `config.json`; zero-cookie files are rejected with a hint
