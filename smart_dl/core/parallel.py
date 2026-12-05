@@ -213,24 +213,29 @@ def parallel_download_results(
             session.proxies = {"http": proxy, "https": proxy}
         return session
 
-    sessions = [_session() for _ in range(workers)]
-    try:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            future_map = {}
-            for index, (url, dest) in enumerate(items):
-                if cancel.is_set():
-                    results[index]["error"] = "cancelled"
-                    continue
-                session = sessions[index % workers]
-                future = pool.submit(_copy_one, url, dest, cancel, session, chunk_size)
-                future_map[future] = index
-            for future in as_completed(list(future_map.keys())):
-                index = future_map[future]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {}
+        for index, (url, dest) in enumerate(items):
+            if cancel.is_set():
+                results[index]["error"] = "cancelled"
+                continue
+
+            # One session PER ITEM: a requests.Session is not thread-safe,
+            # and items that are `workers` apart would otherwise share one
+            # concurrently (sessions[index % workers]).
+            def _run(u: str = url, d: Path = dest, i: int = index) -> Tuple[int, DownloadResult]:
+                session = _session()
                 try:
-                    results[index] = future.result()
-                except Exception as exc:  # noqa: BLE001
-                    results[index]["error"] = str(exc)[:200]
-    finally:
-        for session in sessions:
-            session.close()
+                    return i, _copy_one(u, d, cancel, session, chunk_size)
+                finally:
+                    session.close()
+
+            future = pool.submit(_run)
+            future_map[future] = index
+        for future in as_completed(list(future_map.keys())):
+            index = future_map[future]
+            try:
+                _, results[index] = future.result()
+            except Exception as exc:  # noqa: BLE001
+                results[index]["error"] = str(exc)[:200]
     return results

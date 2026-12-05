@@ -272,11 +272,29 @@ def clear_schedule(status: Optional[str] = None) -> int:
         conn.close()
 
 
+def _default_enqueue(due: List[dict]) -> int:
+    """Insert due jobs into the queue, keeping each job's fmt/is_audio.
+
+    Rows are grouped by (format_str, is_audio) because ``add_to_queue``
+    stores one format for the batch it inserts.
+    """
+    from smart_dl.core.queue import add_to_queue
+
+    groups: Dict[tuple, List[str]] = {}
+    for row in due:
+        key = (str(row.get("format_str") or "best"), bool(row.get("is_audio")))
+        groups.setdefault(key, []).append(str(row["url"]))
+    added = 0
+    for (fmt, is_audio), urls in groups.items():
+        added += int(add_to_queue(urls, fmt=fmt, is_audio=is_audio))
+    return added
+
+
 def process_due(
     *,
     now: Optional[float] = None,
     enqueue: Optional[Callable[[List[str]], int]] = None,
-) -> Dict[str, int]:
+) -> Dict:
     """Mark due pending jobs as active and enqueue their URLs.
 
     Parameters
@@ -284,14 +302,17 @@ def process_due(
     now : float, optional
         Reference timestamp (default ``time.time()``).
     enqueue : Callable[[list[str]], int], optional
-        Queue inserter; defaults to :func:`smart_dl.core.queue.add_to_queue`.
+        Queue inserter; defaults to grouping by the jobs' stored
+        format/audio and calling :func:`smart_dl.core.queue.add_to_queue`.
 
     Returns
     -------
     dict
-        Counts: ``due``, ``enqueued``.
+        ``due`` (int), ``enqueued`` (int), ``ids`` (list of int) — the
+        ids of the queue rows inserted by this run (empty when a custom
+        *enqueue* sink is used that does not write the queue DB).
     """
-    from smart_dl.core.queue import add_to_queue
+    from smart_dl.core import queue as queue_store
 
     init_db()
     ts = float(now if now is not None else time.time())
@@ -303,9 +324,8 @@ def process_due(
         ).fetchall()
         due = [dict(r) for r in rows]
         if not due:
-            return {"due": 0, "enqueued": 0}
+            return {"due": 0, "enqueued": 0, "ids": []}
         ids = [int(r["id"]) for r in due]
-        urls = [str(r["url"]) for r in due]
         placeholders = ",".join("?" for _ in ids)
         conn.execute(
             f"UPDATE schedule SET status='enqueued', finished_at=? WHERE id IN ({placeholders})",
@@ -315,10 +335,13 @@ def process_due(
     finally:
         conn.close()
 
-    sink = enqueue or add_to_queue
+    queue_store.init_db()
+    before = {row["id"] for row in queue_store.get_queue()}
     try:
-        added = int(sink(urls))
+        added = int(enqueue([str(r["url"]) for r in due]) if enqueue is not None else _default_enqueue(due))
     except Exception:
         # Leave rows enqueued; caller can inspect queue.
         added = 0
-    return {"due": len(due), "enqueued": added}
+    after = {row["id"] for row in queue_store.get_queue()}
+    new_ids = sorted(after - before)
+    return {"due": len(due), "enqueued": added, "ids": new_ids[:added] if added else new_ids}

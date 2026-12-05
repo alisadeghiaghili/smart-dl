@@ -46,3 +46,14 @@ jobs:
       - name: Test CLI version flag
         run: |
           python -c "from smart_dl.cli import build_parser; build_parser().parse_args(['--version'])"
+
+      - name: Interactive startup smoke on a legacy console (Windows)
+        # GH Windows runners default to code page 437; the app must start
+        # and exit cleanly (closed stdin) without UnicodeEncodeError.
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: python smart_dl.py < NUL
+
+      - name: Interactive startup smoke on a forced cp1252 console (Linux)
+        if: runner.os == 'Linux'
+        run: PYTHONIOENCODING=cp1252 python smart_dl.py < /dev/null

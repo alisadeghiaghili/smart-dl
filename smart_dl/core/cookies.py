@@ -30,15 +30,17 @@ def get_cookie_browser() -> str:
     """
     return str(load_config().get("cookie_browser") or "")
 
-def set_cookie_browser(browser: str):
+def set_cookie_browser(browser: str) -> bool:
+    """Persist the cookie browser. Returns ``False`` when the config save failed."""
     cfg = load_config()
     cfg["cookie_browser"] = browser
-    save_config(cfg)
+    return bool(save_config(cfg))
 
-def clear_cookie_browser():
+def clear_cookie_browser() -> bool:
+    """Clear the cookie browser. Returns ``False`` when the config save failed."""
     cfg = load_config()
     cfg["cookie_browser"] = ""
-    save_config(cfg)
+    return bool(save_config(cfg))
 
 
 def try_browser_cookies(url: str, ydl_opts: dict, browser: str) -> bool:
@@ -252,35 +254,99 @@ def handle_bot_detection(url: str, ydl_opts: dict) -> bool:
 
 def cookie_settings_menu():
     """Interactive cookie browser settings menu."""
-    print_section("Cookie Settings", "\U0001f36a")
-    current = get_cookie_browser()
-    if current:
-        console.print(Panel(
-            "[bold green] Active:[/bold green] reading cookies from [bold cyan]"
-            + current.capitalize() + "[/bold cyan]\n\n"
-            "  [dim]Type [bold]clear[/bold] to reset, or press Enter to keep it.[/dim]",
-            border_style="green",
-            title="[bold green] Browser Cookie Source[/bold green]",
-            padding=(0, 2)
-        ))
+    from smart_dl.core.cookies_file import get_cookies_file, load_netscape_cookies, set_cookies_file
+    from smart_dl.lang import t
+
+    print_section(t("cookie_settings"), "\U0001f36a")
+    current_b = get_cookie_browser()
+    current_f = get_cookies_file()
+
+    info_lines = []
+    if current_b:
+        info_lines.append(f"[bold green]{t('cookie_active')}[/bold green] {t('cookie_reading_from')} [bold cyan]{current_b.capitalize()}[/bold cyan]")
+    else:
+        info_lines.append(f"[dim]{t('cookie_none')}[/dim]")
+
+    if current_f:
+        info_lines.append(f"[bold green]{t('cookie_file_active')}[/bold green] [cyan]{current_f}[/cyan]")
+
+    console.print(Panel(
+        "\n".join(info_lines) + "\n\n[dim]" + t("cookie_clear_hint") + "[/dim]",
+        border_style="green" if (current_b or current_f) else "dim",
+        title="[bold] " + t("cookie_title") + "[/bold]",
+        padding=(0, 2),
+    ))
+
+    t_menu = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0, 2))
+    t_menu.add_column(style="bold cyan", width=4, justify="right")
+    t_menu.add_column(style="white")
+    t_menu.add_column(style="dim")
+    t_menu.add_row("1", t("cookie_menu_browser"), "(Firefox, Edge, Chrome, etc.)")
+    t_menu.add_row("2", t("cookie_menu_file"), "(Netscape format file)")
+    t_menu.add_row("3", t("cookie_menu_guide"), "(Troubleshooting & extensions)")
+    t_menu.add_row("4", t("cookie_menu_clear"), "(Remove browser & file configuration)")
+    t_menu.add_row("0", t("cookie_menu_back"), "")
+
+    console.print(Panel(t_menu, title="[bold cyan] " + t("cookie_settings") + " — " + t("select"), border_style="cyan", padding=(0, 1)))
+
+    while True:
         try:
-            ch = Prompt.ask(
-                "  [bold yellow]> (Enter to keep / clear to reset)[/bold yellow]",
-                default=""
-            ).strip().lower()
+            choice = Prompt.ask(f"  [bold yellow]{t('select')}[/bold yellow]", default="0").strip()
         except (KeyboardInterrupt, EOFError):
             return
-        if ch == "clear":
+
+        if choice == "1":
+            t_browsers = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0, 2))
+            t_browsers.add_column(style="bold cyan", width=4, justify="right")
+            t_browsers.add_column(style="white")
+            for i, b in enumerate(BROWSERS_TO_TRY, 1):
+                t_browsers.add_row(str(i), b.capitalize())
+            t_browsers.add_row("0", t("cancel"))
+            console.print(Panel(t_browsers, title="[bold cyan] " + t("cookie_select_browser"), border_style="cyan", padding=(0, 1)))
+            try:
+                b_ch = Prompt.ask(f"  [bold yellow]{t('select')}[/bold yellow]", default="0").strip()
+                if b_ch.isdigit() and 1 <= int(b_ch) <= len(BROWSERS_TO_TRY):
+                    sel = BROWSERS_TO_TRY[int(b_ch) - 1]
+                    if not set_cookie_browser(sel):
+                        warn(t("save_failed"))
+                    else:
+                        success(f"{t('cookie_reading_from')} {sel.capitalize()}")
+                        info(t("cookie_close_browser_hint"))
+            except (KeyboardInterrupt, EOFError):
+                return
+
+        elif choice == "2":
+            try:
+                f_path = Prompt.ask(f"  [bold yellow]{t('cookie_enter_file')}[/bold yellow]", default="").strip()
+                if f_path:
+                    ok, msg = load_netscape_cookies(f_path)
+                    if ok:
+                        if not set_cookies_file(f_path):
+                            warn(t("save_failed"))
+                        else:
+                            success(f"{t('cookie_file_saved')} {f_path} ({msg})")
+                    else:
+                        error(f"{t('cookie_file_invalid')} {msg}")
+            except (KeyboardInterrupt, EOFError):
+                return
+
+        elif choice == "3":
+            console.print()
+            console.print(Panel(
+                t("cookie_guide_msg") + "\n\n" + t("cookie_close_browser_hint"),
+                title="[bold yellow] " + t("cookie_guide_title") + "[/bold yellow]",
+                border_style="yellow",
+                padding=(0, 2),
+            ))
+
+        elif choice == "4":
             clear_cookie_browser()
-            success("Cookie browser cleared.")
+            set_cookies_file("")
+            success(t("cookie_all_cleared"))
+            break
+
+        elif choice == "0":
+            break
+
         else:
-            info("Keeping: " + current.capitalize())
-    else:
-        console.print(Panel(
-            "  [dim]No browser cookie source is set.\n\n"
-            "  This will be configured automatically the next time\n"
-            "  YouTube triggers a bot-detection or sign-in error.[/dim]",
-            border_style="dim",
-            title="[dim] Browser Cookie Source[/dim]",
-            padding=(0, 2)
-        ))
+            warn(t("invalid_selection"))

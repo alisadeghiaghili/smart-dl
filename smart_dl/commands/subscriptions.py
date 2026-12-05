@@ -14,13 +14,17 @@ __all__ = [
 ]
 
 
-def handle_subscribe(url: str) -> None:
+def handle_subscribe(url: str, auto_dl: bool = False) -> None:
     """Subscribe to a channel/playlist URL.
 
     Parameters
     ----------
     url : str
         Channel or playlist URL.
+    auto_dl : bool, optional
+        Enable per-subscription auto-download of new uploads
+        (``--auto-dl``). Without it, new uploads are only listed by
+        ``--check-updates`` / ``--subs-check``.
 
     Returns
     -------
@@ -30,8 +34,11 @@ def handle_subscribe(url: str) -> None:
     from smart_dl.ui import success
 
     init_db()
-    sub_id = add_subscription(url)
-    success(f"Subscribed! 🎉 (ID: {sub_id})")
+    sub_id = add_subscription(url, auto_download=auto_dl)
+    if auto_dl:
+        success(f"Subscribed! 🎉 (ID: {sub_id}) — new uploads will be auto-downloaded.")
+    else:
+        success(f"Subscribed! 🎉 (ID: {sub_id})")
 
 
 def handle_unsubscribe(sub_id: int) -> None:

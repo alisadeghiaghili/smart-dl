@@ -13,6 +13,7 @@ __all__ = [
     "add_to_queue",
     "clear_queue",
     "get_next_pending",
+    "get_next_pending_in",
     "get_queue",
     "get_queue_stats",
     "init_db",
@@ -163,6 +164,27 @@ def get_next_pending() -> Optional[dict]:
         conn.close()
 
 
+def get_next_pending_in(ids: list) -> Optional[dict]:
+    """Return the next pending item among *ids*, or ``None``.
+
+    Used by the scheduler's ``--once`` run so it processes exactly the
+    jobs it just enqueued and leaves pre-existing pending items alone.
+    """
+    if not ids:
+        return None
+    conn = _get_conn()
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        row = conn.execute(
+            "SELECT * FROM queue WHERE status='pending' AND id IN (" + placeholders + ") "
+            "ORDER BY priority DESC, created_at ASC LIMIT 1",
+            list(ids),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def update_queue_status(
     item_id: int,
     status: str,
@@ -286,6 +308,7 @@ def process_queue(
     *,
     max_items: Optional[int] = None,
     should_stop: Optional[Callable[[], bool]] = None,
+    ids: Optional[set] = None,
 ) -> dict:
     """Process pending queue items sequentially using *download_fn*.
 
@@ -297,6 +320,9 @@ def process_queue(
         Stop after this many items (``None`` = drain the queue).
     should_stop : Callable[[], bool], optional
         Polled before each item; when true, processing stops early.
+    ids : set of int, optional
+        When given, only these queue rows are processed (scheduler
+        ``--once``); other pending items are left untouched.
 
     Returns
     -------
@@ -312,6 +338,7 @@ def process_queue(
     init_db()
     processed = completed = failed = 0
     stopped = False
+    fetch_next = (lambda: get_next_pending_in(sorted(ids))) if ids is not None else get_next_pending
 
     while True:
         if should_stop is not None and should_stop():
@@ -319,7 +346,7 @@ def process_queue(
             break
         if max_items is not None and processed >= max_items:
             break
-        item = get_next_pending()
+        item = fetch_next()
         if item is None:
             break
         update_queue_status(item["id"], "active")

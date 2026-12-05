@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Optional, Sequence
 
 __all__ = ["handle_schedule", "handle_subs_check"]
@@ -108,14 +109,37 @@ def handle_schedule(cmds: Optional[Sequence[str]]) -> None:
     if action == "start":
         result = scheduler.process_due()
         info(f"Schedule due: {result['due']}, enqueued: {result['enqueued']}")
-        if "--once" in tokens[1:] or result["enqueued"] == 0:
-            if result["enqueued"] == 0:
-                info("Nothing due — queue not started.")
+        if result["enqueued"] == 0:
+            info("Nothing due — queue not started.")
             return
-        from smart_dl.commands.downloads import queue_download_item
-        from smart_dl.commands.queue_cmds import handle_queue
 
-        handle_queue(["start"], queue_download_item)
+        from smart_dl.commands.downloads import queue_download_item
+        from smart_dl.core.paths import get_default_download_dir
+        from smart_dl.core.queue import process_queue
+        from smart_dl.ui.progress import stop_event
+
+        out_folder = Path(get_default_download_dir())
+        out_folder.mkdir(parents=True, exist_ok=True)
+        new_ids = set(result.get("ids") or [])
+
+        if "--once" in tokens[1:] and new_ids:
+            # Task Scheduler / cron mode: download exactly the jobs that
+            # just came due, then exit — pre-existing queue items wait.
+            res = process_queue(
+                lambda item: queue_download_item(item, out_folder),
+                ids=new_ids,
+                should_stop=stop_event.is_set,
+            )
+            success(
+                f"Schedule run: {res['completed']} ok, {res['failed']} failed"
+                + (", stopped early" if res["stopped"] else "")
+            )
+        else:
+            # No --once (or a custom enqueue sink left ids empty): drain
+            # the whole pending queue, as before.
+            from smart_dl.commands.queue_cmds import handle_queue
+
+            handle_queue(["start"], queue_download_item, out_folder=out_folder)
         return
 
     warn("Unknown schedule command. Usage: --schedule add|list|clear|remove|start")
@@ -137,10 +161,3 @@ def handle_subs_check(*, once: bool = True) -> None:
 
     del once
     handle_check_updates()
-
-
-WINDOWS_TASK_SNIPPET = r"""
-# Windows Task Scheduler — nightly SmartDL check (PowerShell)
-# schtasks /Create /TN "SmartDL Night" /SC DAILY /ST 02:30 ^
-#   /TR "powershell -NoProfile -WindowStyle Hidden -Command smart-dl --schedule start --once; smart-dl --check-updates"
-"""

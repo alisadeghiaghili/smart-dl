@@ -80,7 +80,24 @@ class TestCourseraOutline:
         assert _coursera_course_slug("https://www.coursera.org/") == ""
 
     def test_syllabus_api_live(self) -> None:
-        """Live public-API check (weekly modules for a known course)."""
+        """Live public-API check (weekly modules for a known course).
+
+        Skips (instead of failing) when coursera.org is unreachable from
+        the test environment — e.g. Iran without a proxy, CI sandboxes.
+        """
+        import requests
+
+        try:
+            requests.get(
+                "https://www.coursera.org",
+                timeout=6,
+                headers={"User-Agent": "Mozilla/5.0 (SmartDL live test)"},
+            )
+        except requests.exceptions.RequestException as exc:
+            import pytest
+
+            pytest.skip(f"coursera.org unreachable from this environment: {type(exc).__name__}")
+
         outline = parse_course_outline(
             "https://www.coursera.org/learn/machine-learning"
         )

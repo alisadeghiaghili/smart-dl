@@ -38,7 +38,9 @@ dependencies = [
 
 [project.optional-dependencies]
 web = [
-    "streamlit>=1.30",
+    # >=1.36: web.py uses the width="stretch" image/button API
+    # (use_container_width was removed after 2025-12-31).
+    "streamlit>=1.36",
 ]
 dev = [
     "pytest>=7.0",
@@ -76,8 +78,8 @@ source = ["smart_dl"]
 branch = false
 
 [tool.coverage.report]
-# Floor matches current measured coverage (~36%); raise deliberately after new tests.
-fail_under = 35
+# Floor tracks measured coverage (~49% as of 3.20); raise deliberately after new tests.
+fail_under = 45
 skip_covered = true
 exclude_lines = [
     "pragma: no cover",

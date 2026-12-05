@@ -22,11 +22,16 @@ from smart_dl.core.retry import (
 )
 from smart_dl.settings import DL_SETTINGS
 from smart_dl.ui import error, info, print_section, warn
-from smart_dl.ui.progress import _progress_ctx, make_progress, stop_event, yt_hook
+from smart_dl.ui.progress import _progress_ctx, make_progress, stop_event
 
 
 class YTLogger:
     """yt-dlp logger that filters noise and shows clean messages."""
+
+    def __init__(self, host: str = "") -> None:
+        # Host of the download in flight, so the DNS "giving up" panel can
+        # name the failing host instead of assuming YouTube (v2.5.3 fix).
+        self.host = host or ""
 
     def debug(self, msg: str) -> None:
         pass
@@ -42,7 +47,7 @@ class YTLogger:
         _ml = msg.lower()
         if any(x in _ml for x in DNS_KEYWORDS):
             if "giving up" in _ml:
-                show_no_internet_panel(host="www.youtube.com")
+                show_no_internet_panel(host=self.host or "the server")
                 return
             m = re.search(r"[Rr]etrying.*?\((\d+)/(\d+)\)", msg)
             if m:
@@ -113,74 +118,6 @@ def create_ydl_instance(custom_opts: Optional[Dict[str, Any]] = None) -> yt_dlp.
     return yt_dlp.YoutubeDL(ydl_opts)
 
 
-def build_yt_opts(
-    out_folder: Path,
-    fmt: str = "bestvideo+bestaudio/best",
-    is_audio: bool = False,
-    maxr: Optional[int] = None,
-    frags: Optional[int] = None,
-    rate_limit: Optional[int] = None,
-) -> Dict[str, Any]:
-    """Build standard yt-dlp download options.
-
-    Parameters
-    ----------
-    rate_limit : int, optional
-        Maximum download rate in bytes/second (yt-dlp ``ratelimit``).
-    """
-    if maxr is None:
-        maxr = DL_SETTINGS.get("max_retries", 3)
-    if frags is None:
-        frags = DL_SETTINGS.get("fragments", 3)
-
-    retries = min(maxr, 3) if maxr < 999 else 3
-    opts: Dict[str, Any] = {
-        "format": fmt,
-        "outtmpl": str(out_folder / "%(title)s [%(format_id)s].%(ext)s"),
-        "continuedl": True,
-        "retries": retries,
-        "fragment_retries": retries,
-        "skip_unavailable_fragments": False,
-        "concurrent_fragment_downloads": frags,
-        "socket_timeout": 30,
-        "http_chunk_size": 10 * 1024 * 1024,
-        "logger": YTLogger(),
-        "progress_hooks": [yt_hook],
-        "merge_output_format": "mp4" if (not is_audio and "+" in fmt) else None,
-        "quiet": True,
-        "no_progress": True,
-        "file_access_retries": 10,
-        "extractor_retries": 10,
-        "postprocessors": (
-            [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }
-            ]
-            if is_audio
-            else []
-        ),
-    }
-    prx = get_current_proxy()
-    if prx:
-        opts["proxy"] = prx
-    saved_browser = get_cookie_browser()
-    if saved_browser:
-        opts["cookiesfrombrowser"] = (saved_browser, None, None, None)
-    else:
-        from smart_dl.core.cookies_file import get_cookies_file
-
-        cookie_file = get_cookies_file()
-        if cookie_file:
-            opts["cookiefile"] = cookie_file
-    if rate_limit:
-        opts["ratelimit"] = int(rate_limit)
-
-    return opts
-
-
 def get_media_formats(url: str) -> Optional[Dict[str, Any]]:
     """Extract format information for any media URL."""
     from rich.prompt import Prompt
@@ -193,7 +130,7 @@ def get_media_formats(url: str) -> Optional[Dict[str, Any]]:
         "no_warnings": True,
         "listformats": False,
         "noplaylist": True,
-        "logger": YTLogger(),
+        "logger": YTLogger(host=urlparse(url).netloc or ""),
     }
     prx = get_current_proxy()
     if prx:
@@ -282,7 +219,18 @@ def download_single(
         + "-thread fragments"
     )
 
-    opts = build_yt_opts(out_folder, fmt=fmt, is_audio=is_audio, maxr=maxr, frags=frags)
+    from smart_dl.core.downloader import build_download_opts
+
+    opts = build_download_opts(
+        fmt=fmt,
+        is_audio=is_audio,
+        outtmpl=str(out_folder / "%(title)s [%(format_id)s].%(ext)s"),
+        host=urlparse(url).netloc or "",
+    )
+    # The outer retry_with_backoff is the retry authority
+    # (yt-dlp internal retries capped at 3).
+    opts["retries"] = min(maxr, 3) if maxr < 999 else 3
+    opts["fragment_retries"] = opts["retries"]
 
     def _do_download() -> None:
         with yt_dlp.YoutubeDL(opts) as ydl:

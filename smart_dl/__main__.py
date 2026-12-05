@@ -15,6 +15,7 @@ def main() -> int:
     int
         Process exit code.
     """
+    # (UTF-8 stdio guard runs at smart_dl import time — see __init__.py)
     if not deps_available():
         if not ensure_deps():
             return 1
