@@ -126,6 +126,32 @@ class TestDownloader:
         assert cut["remove_sponsor_segments"] == {"all"}
 
 
+    def test_unified_builder_host_and_outtmpl(self, tmp_path):
+        """engine and downloader share one builder; host/outtmpl flow through."""
+        from smart_dl.core.downloader import build_download_opts
+        from smart_dl.core.engine import YTLogger
+
+        opts = build_download_opts(
+            fmt="bestvideo+bestaudio/best",
+            outtmpl=str(tmp_path / "%(title)s.%(ext)s"),
+            host="www.example.com",
+        )
+        assert opts["outtmpl"] == str(tmp_path / "%(title)s.%(ext)s")
+        assert isinstance(opts["logger"], YTLogger)
+        assert opts["logger"].host == "www.example.com"
+        # yt-dlp always runs quiet under SmartDL's own progress UI
+        assert opts["quiet"] is True and opts["no_progress"] is True
+        assert opts["progress_hooks"]
+
+    def test_quiet_mode_has_no_progress_hook(self):
+        """--quiet means no UI output: no rich progress hook, quiet logger."""
+        from smart_dl.core.downloader import _QuietLogger, build_download_opts
+
+        opts = build_download_opts(fmt="best", quiet=True)
+        assert opts["progress_hooks"] == []
+        assert isinstance(opts["logger"], _QuietLogger)
+
+
 class TestSmartModeApplication:
     """Smart Mode prefs must actually reach the download opts (was dead code)."""
 

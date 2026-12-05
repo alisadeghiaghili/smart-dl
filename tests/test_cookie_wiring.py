@@ -8,7 +8,7 @@ from smart_dl.core.config import set_config_path_for_tests
 from smart_dl.core.cookies import clear_cookie_browser, set_cookie_browser
 from smart_dl.core.cookies_file import set_cookies_file
 from smart_dl.core.downloader import build_download_opts
-from smart_dl.core.engine import build_yt_opts, create_ydl_instance
+from smart_dl.core.engine import create_ydl_instance
 
 
 def test_browser_cookie_injected_into_ydl_opts(tmp_path: Path) -> None:
@@ -17,9 +17,6 @@ def test_browser_cookie_injected_into_ydl_opts(tmp_path: Path) -> None:
         set_cookie_browser("firefox")
         opts = build_download_opts(fmt="best")
         assert opts.get("cookiesfrombrowser") == ("firefox", None, None, None)
-
-        engine_opts = build_yt_opts(tmp_path, fmt="best")
-        assert engine_opts.get("cookiesfrombrowser") == ("firefox", None, None, None)
 
         ydl = create_ydl_instance()
         assert ydl.params.get("cookiesfrombrowser") == ("firefox", None, None, None)

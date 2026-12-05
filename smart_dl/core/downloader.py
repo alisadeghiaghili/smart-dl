@@ -123,41 +123,41 @@ def interactive_smart_mode():
 
     while True:
         console.print()
-        status = "[green]ON[/green]" if prefs.get("enabled") else "[red]OFF[/red]"
-        t = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0,2))
-        t.add_column(style="bold cyan", width=4, justify="right")
-        t.add_column(style="white")
-        t.add_column(style="dim")
-        t.add_row("1", "Smart Mode: " + status, "Toggle on/off")
-        t.add_row("2", "Default quality: " + prefs.get("quality", "best"), "best, worst, 720, 1080, etc.")
-        t.add_row("3", "Default format: " + prefs.get("format", "mp4"), "mp4, mkv, webm, avi, mov")
-        t.add_row("4", "Audio format: " + prefs.get("audio_format", "mp3"), "mp3, m4a, opus, flac, wav")
-        t.add_row("5", "Audio quality: " + prefs.get("audio_quality", "192") + " kbps", "128, 192, 256, 320")
-        t.add_row("6", "SponsorBlock: " + ("ON" if prefs.get("sponsorblock") else "OFF"), "Skip sponsor segments")
-        t.add_row("7", "Embed metadata: " + ("ON" if prefs.get("embed_metadata") else "OFF"), "Add title, artist, etc.")
-        t.add_row("8", "Embed thumbnail: " + ("ON" if prefs.get("embed_thumbnail") else "OFF"), "Add thumbnail to file")
-        t.add_row("0", "Back", "")
-        console.print(Panel(t, title="[bold cyan]  Smart Mode Settings[/bold cyan]",
+        status = "[green]" + t("smart_on") + "[/green]" if prefs.get("enabled") else "[red]" + t("smart_off") + "[/red]"
+        tbl = Table(box=box.ROUNDED, show_header=False, border_style="cyan", padding=(0,2))
+        tbl.add_column(style="bold cyan", width=4, justify="right")
+        tbl.add_column(style="white")
+        tbl.add_column(style="dim")
+        tbl.add_row("1", t("smart_toggle") + ": " + status, t("smart_toggle_desc"))
+        tbl.add_row("2", t("smart_quality") + ": " + prefs.get("quality", "best"), t("smart_quality_desc"))
+        tbl.add_row("3", t("smart_format") + ": " + prefs.get("format", "mp4"), t("smart_format_desc"))
+        tbl.add_row("4", t("smart_audio_format") + ": " + prefs.get("audio_format", "mp3"), t("smart_audio_format_desc"))
+        tbl.add_row("5", t("smart_audio_quality") + ": " + prefs.get("audio_quality", "192") + " kbps", t("smart_audio_quality_desc"))
+        tbl.add_row("6", "SponsorBlock: " + (t("smart_on") if prefs.get("sponsorblock") else t("smart_off")), t("smart_sponsorblock_desc"))
+        tbl.add_row("7", t("smart_embed_metadata") + ": " + (t("smart_on") if prefs.get("embed_metadata") else t("smart_off")), t("smart_embed_metadata_desc"))
+        tbl.add_row("8", t("smart_embed_thumbnail") + ": " + (t("smart_on") if prefs.get("embed_thumbnail") else t("smart_off")), t("smart_embed_thumbnail_desc"))
+        tbl.add_row("0", t("back"), "")
+        console.print(Panel(tbl, title="[bold cyan]  " + t("smart_title") + "  [/bold cyan]",
                             border_style="cyan", padding=(0,1)))
-        ch = Prompt.ask("  [bold yellow]Select[/bold yellow]", default="0").strip()
+        ch = Prompt.ask(f"  [bold yellow]{t('select')}[/bold yellow]", default="0").strip()
 
         if ch == "0":
             break
         elif ch == "1":
             prefs["enabled"] = not prefs.get("enabled", False)
-            state = "ON" if prefs["enabled"] else "OFF"
-            success(f"Smart Mode {state}")
+            state = t("smart_on") if prefs["enabled"] else t("smart_off")
+            success(t("smart_mode_state") + " " + state)
         elif ch == "2":
-            val = Prompt.ask("  [bold yellow]Quality[/bold yellow]", default=prefs.get("quality", "best")).strip()
+            val = Prompt.ask(f"  [bold yellow]{t('smart_quality')}[/bold yellow]", default=prefs.get("quality", "best")).strip()
             prefs["quality"] = val
         elif ch == "3":
-            val = Prompt.ask("  [bold yellow]Format[/bold yellow]", default=prefs.get("format", "mp4")).strip()
+            val = Prompt.ask(f"  [bold yellow]{t('smart_format')}[/bold yellow]", default=prefs.get("format", "mp4")).strip()
             prefs["format"] = val
         elif ch == "4":
-            val = Prompt.ask("  [bold yellow]Audio format[/bold yellow]", default=prefs.get("audio_format", "mp3")).strip()
+            val = Prompt.ask(f"  [bold yellow]{t('smart_audio_format')}[/bold yellow]", default=prefs.get("audio_format", "mp3")).strip()
             prefs["audio_format"] = val
         elif ch == "5":
-            val = Prompt.ask("  [bold yellow]Audio quality (kbps)[/bold yellow]", default=prefs.get("audio_quality", "192")).strip()
+            val = Prompt.ask(f"  [bold yellow]{t('smart_audio_quality')}[/bold yellow]", default=prefs.get("audio_quality", "192")).strip()
             prefs["audio_quality"] = val
         elif ch == "6":
             prefs["sponsorblock"] = not prefs.get("sponsorblock", False)
@@ -186,13 +186,24 @@ def build_download_opts(
     output_template=None,
     quiet=False,
     rate_limit=None,
+    outtmpl=None,
+    host="",
+    logger=None,
 ):
-    """Build yt-dlp options dict with all features.
+    """Build yt-dlp options dict with all features — the single download
+    options builder for every path (CLI dispatch, engine, web).
 
     Parameters
     ----------
     rate_limit : str or int or None, optional
         Human rate (``2M``) or bytes/second. Applied as yt-dlp ``ratelimit``.
+    outtmpl : str, optional
+        Output template; defaults to ``~/Downloads/SmartDL``.
+    host : str, optional
+        Host of the download in flight (used by the logger's DNS panel).
+    logger : object, optional
+        yt-dlp logger; defaults to ``_QuietLogger`` when *quiet* else
+        ``engine.YTLogger(host=host)``.
     """
     from smart_dl.core.rate_limit import parse_limit_rate
 
@@ -200,9 +211,16 @@ def build_download_opts(
     maxr = DL_SETTINGS["max_retries"]
     frags = DL_SETTINGS["fragments"]
 
+    if logger is None:
+        from smart_dl.core.engine import YTLogger
+
+        logger = _QuietLogger() if quiet else YTLogger(host=host)
+
+    # SmartDL always drives its own progress UI: yt-dlp runs quiet and
+    # reports through our logger (+ rich hook unless quiet mode).
     opts = {
         "format": fmt,
-        "outtmpl": str(Path.home() / "Downloads" / "SmartDL" / "%(title)s [%(format_id)s].%(ext)s"),
+        "outtmpl": outtmpl or str(Path.home() / "Downloads" / "SmartDL" / "%(title)s [%(format_id)s].%(ext)s"),
         "continuedl": True,
         "retries": maxr,
         "fragment_retries": maxr,
@@ -210,10 +228,10 @@ def build_download_opts(
         "concurrent_fragment_downloads": frags,
         "socket_timeout": 30,
         "http_chunk_size": 10 * 1024 * 1024,
-        "logger": _QuietLogger() if quiet else None,
-        "progress_hooks": [yt_hook] if not quiet else [],
-        "quiet": quiet,
-        "no_progress": quiet,
+        "logger": logger,
+        "progress_hooks": [] if quiet else [yt_hook],
+        "quiet": True,
+        "no_progress": True,
         "file_access_retries": 10,
         "extractor_retries": 10,
     }
@@ -328,7 +346,6 @@ def download_with_features(url, out_folder, fmt="bestvideo+bestaudio/best",
 
     from smart_dl.core.recorder import record_download
     from smart_dl.core.retry import RetryGaveUp
-    from smart_dl.extractors.youtube import _YTLogger
 
     stop_event.clear()
     maxr = DL_SETTINGS["max_retries"]
@@ -337,13 +354,12 @@ def download_with_features(url, out_folder, fmt="bestvideo+bestaudio/best",
     # non-default flag still wins. (Was dead code before — prefs were saved
     # but never applied to any download path.)
     fmt, kwargs = smart_mode_kwargs(get_smart_mode(), fmt, dict(kwargs))
+    kwargs.setdefault("outtmpl", str(Path(out_folder) / "%(title)s [%(format_id)s].%(ext)s"))
+    kwargs.setdefault("host", urlparse(url).netloc or "")
 
     opts = build_download_opts(fmt=fmt, is_audio=is_audio, **kwargs)
-    opts["outtmpl"] = str(out_folder / "%(title)s [%(format_id)s].%(ext)s")
-    opts["logger"] = _YTLogger(host=urlparse(url).netloc or "")
-    opts["progress_hooks"] = [yt_hook]
-    opts["quiet"] = True
-    opts["no_progress"] = True
+    # The outer retry_with_backoff is the retry authority
+    # (yt-dlp internal retries capped at 3).
     opts["retries"] = min(maxr, 3) if maxr < 999 else 3
     opts["fragment_retries"] = opts["retries"]
 

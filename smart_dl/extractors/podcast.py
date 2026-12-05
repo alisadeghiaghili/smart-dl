@@ -486,8 +486,8 @@ def handle_podcast(url, out_folder, *, max_episodes: int | None = None,
                 return False
             return bool(download_podcast_url(url, out_folder, fmt))
 
-    except Exception:
-        pass
+    except Exception as fetch_exc:  # noqa: BLE001 — fall back to yt-dlp, but say so
+        info("Direct fetch failed (" + str(fetch_exc)[:80] + ") — trying yt-dlp fallback...")
 
     # fallback: yt-dlp
     from smart_dl.extractors.youtube import download_yt, yt_quality_menu
