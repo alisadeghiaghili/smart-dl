@@ -11,6 +11,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["SMARTDL_NO_DEPS"] = "1"
 
+# streamlit is an optional extra; CI installs only [dev]. Skip, don't fail,
+# when it is not installed (same reason best_thumbnail moved to utils in 3.17).
+pytest.importorskip("streamlit", reason="streamlit (web extra) not installed")
+
 WEB_PATH = Path(__file__).resolve().parent.parent / "smart_dl" / "web.py"
 
 
@@ -67,3 +71,51 @@ def test_queue_button_disabled_when_empty(hermetic_dbs):
     at.run()
     start_btn = next(b for b in at.button if "Start Queue" in b.label)
     assert start_btn.disabled is True
+
+
+class TestWebPlaylistRouting:
+    """do_download must route playlist URLs to handle_playlist (non-interactive)."""
+
+    def test_playlist_routes_to_handle_playlist(self, hermetic_dbs, monkeypatch):
+        import smart_dl.web as web
+
+        seen = {}
+
+        def fake_handle_playlist(url, out_folder, audio_only=False, quality="best",
+                                 audio_format="mp3", interactive=True):
+            seen.update(url=url, audio_only=audio_only, interactive=interactive, quality=quality)
+            return True
+
+        monkeypatch.setattr("smart_dl.extractors.youtube.handle_playlist", fake_handle_playlist)
+        monkeypatch.setattr(web, "get_current_proxy", lambda: "")
+
+        ok = web.do_download(
+            "https://www.youtube.com/playlist?list=PL123",
+            str(hermetic_dbs / "out"),
+            "bestvideo+bestaudio/best",
+            False,
+        )
+        assert ok is True
+        assert seen["interactive"] is False
+        assert seen["url"].endswith("list=PL123")
+
+    def test_single_video_does_not_route_to_playlist(self, hermetic_dbs, monkeypatch):
+        import smart_dl.web as web
+
+        # A non-playlist URL must go to download_with_features, not handle_playlist.
+        monkeypatch.setattr(
+            "smart_dl.extractors.youtube.handle_playlist",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not be called")),
+        )
+        monkeypatch.setattr(web, "get_current_proxy", lambda: "")
+        monkeypatch.setattr(
+            "smart_dl.core.downloader.download_with_features",
+            lambda *a, **k: True,
+        )
+        ok = web.do_download(
+            "https://www.youtube.com/watch?v=abc",
+            str(hermetic_dbs / "out"),
+            "best",
+            False,
+        )
+        assert ok is True

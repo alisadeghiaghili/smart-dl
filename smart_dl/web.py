@@ -46,8 +46,13 @@ init_history_db()
 
 
 def get_yt_info(url: str):
-    """Fetch video info from URL."""
-    ydl_opts: dict = {"quiet": True, "no_warnings": True, "noplaylist": True}
+    """Fetch video info from URL (full playlist info for playlist URLs)."""
+    ydl_opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        # For a playlist URL, fetch the playlist (entries), not just its first video.
+        "noplaylist": not is_playlist_url(url),
+    }
     prx = get_current_proxy()
     if prx:
         ydl_opts["proxy"] = prx
@@ -101,23 +106,37 @@ def do_download(
     bool
         ``True`` on success.
     """
-    from smart_dl.core.downloader import download_with_features
-
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    ok = download_with_features(
-        url,
-        out_path,
-        fmt=fmt,
-        is_audio=is_audio,
-        clip=clip,
-        sponsorblock=sponsorblock,
-        audio_format=audio_format,
-        audio_quality=audio_quality,
-        embed_metadata=embed_metadata,
-        embed_thumbnail=embed_thumbnail,
-        quiet=True,
-    )
+
+    if is_playlist_url(url):
+        # Playlists route to the playlist handler (non-interactive); feature
+        # flags that only apply to a single file are ignored for playlists.
+        from smart_dl.extractors.youtube import handle_playlist
+
+        ok = handle_playlist(
+            url,
+            out_path,
+            audio_only=is_audio,
+            quality=fmt if fmt in ("best", "worst") or str(fmt).isdigit() else "best",
+            interactive=False,
+        )
+    else:
+        from smart_dl.core.downloader import download_with_features
+
+        ok = download_with_features(
+            url,
+            out_path,
+            fmt=fmt,
+            is_audio=is_audio,
+            clip=clip,
+            sponsorblock=sponsorblock,
+            audio_format=audio_format,
+            audio_quality=audio_quality,
+            embed_metadata=embed_metadata,
+            embed_thumbnail=embed_thumbnail,
+            quiet=True,
+        )
     if not ok:
         st.error("Download failed. See CLI logs or try again.")
     return ok
@@ -197,31 +216,51 @@ if "info" in st.session_state:
     info = st.session_state["info"]
     url = st.session_state.get("url", "")
 
-    # Video info card
-    col1, col2 = st.columns([2, 1])
-    with col1:
-        st.subheader(info.get("title", "Unknown"))
-        st.write(f"**Channel:** {info.get('uploader') or info.get('channel', '?')}")
-        st.write(f"**Duration:** {fmt_dur(info.get('duration'))}")
-        views = info.get("view_count")
-        if views:
-            st.write(f"**Views:** {views:,}")
+    is_playlist = bool(info.get("entries")) and "formats" not in info
+    selected_fmt = "best"
+    is_audio = False
+    clip = None
+    sponsorblock = False
+    audio_format = "mp3"
+    audio_quality = "192"
+    embed_metadata = False
+    embed_thumbnail = False
 
-    with col2:
-        # Thumbnail (a failing remote fetch must not break the page)
-        thumbs = info.get("thumbnails", [])
-        if thumbs:
-            best = _best_thumbnail(thumbs)
-            if best and best.get("url"):
-                try:
-                    st.image(best["url"], width="stretch")
-                except Exception:
-                    st.caption("Thumbnail unavailable")
+    if is_playlist:
+        # Playlist card: show entry count, no per-format picker.
+        entries = [e for e in (info.get("entries") or []) if e]
+        st.subheader(info.get("title", "Playlist"))
+        st.write(f"**Videos:** {len(entries)}")
+        st.info("Downloading a playlist runs every video at best quality (audio-only if you toggle it below).")
+        col_a = st.columns(2)
+        is_audio = col_a[0].checkbox("Audio only (MP3)", value=False,
+                                     help="Extract audio for every video in the playlist.")
+    else:
+        # Video info card
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            st.subheader(info.get("title", "Unknown"))
+            st.write(f"**Channel:** {info.get('uploader') or info.get('channel', '?')}")
+            st.write(f"**Duration:** {fmt_dur(info.get('duration'))}")
+            views = info.get("view_count")
+            if views:
+                st.write(f"**Views:** {views:,}")
 
-    st.markdown("---")
+        with col2:
+            # Thumbnail (a failing remote fetch must not break the page)
+            thumbs = info.get("thumbnails", [])
+            if thumbs:
+                best = _best_thumbnail(thumbs)
+                if best and best.get("url"):
+                    try:
+                        st.image(best["url"], width="stretch")
+                    except Exception:
+                        st.caption("Thumbnail unavailable")
 
-    # Format selection
-    fmts = info.get("formats", [])
+        st.markdown("---")
+
+    # Format selection (single videos only; playlists use best/audio-only above)
+    fmts = [] if is_playlist else info.get("formats", [])
     if fmts:
         st.subheader("📋 Available Formats")
 
@@ -301,19 +340,19 @@ if "info" in st.session_state:
                 audio_quality = st.selectbox("Audio Quality", ["128", "192", "256", "320"], help="Audio bitrate in kbps. Higher means better quality but larger file size.")
                 embed_thumbnail = st.checkbox("Embed Thumbnail", help="Embed the video thumbnail as the cover art for the downloaded file.")
 
-        # Download button
-        if st.button("⬇️ Download", type="primary", width="stretch"):
-            with st.spinner("Downloading..."):
-                clip_val = clip or None
-                success = do_download(
-                    url, out_dir, selected_fmt, is_audio,
-                    clip=clip_val, sponsorblock=sponsorblock,
-                    audio_format=audio_format, audio_quality=audio_quality,
-                    embed_metadata=embed_metadata, embed_thumbnail=embed_thumbnail,
-                )
-                if success:
-                    st.success("Download complete!")
-                    st.balloons()
+    # Download button (single videos and playlists)
+    if st.button("⬇️ Download", type="primary", width="stretch"):
+        with st.spinner("Downloading..."):
+            clip_val = clip or None
+            success = do_download(
+                url, out_dir, selected_fmt, is_audio,
+                clip=clip_val, sponsorblock=sponsorblock,
+                audio_format=audio_format, audio_quality=audio_quality,
+                embed_metadata=embed_metadata, embed_thumbnail=embed_thumbnail,
+            )
+            if success:
+                st.success("Download complete!")
+                st.balloons()
 
 
 # ─── Tabs ─────────────────────────────────────────────────────────────────
