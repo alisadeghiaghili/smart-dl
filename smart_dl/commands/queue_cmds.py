@@ -75,23 +75,26 @@ def handle_queue(
 
     if action == "start":
         from smart_dl.core.paths import get_default_download_dir
+        from smart_dl.lang import t as _t
         from smart_dl.ui import info, success
         from smart_dl.ui.progress import stop_event
 
         out_folder = out_folder or get_default_download_dir()
         out_folder = Path(out_folder)
         out_folder.mkdir(parents=True, exist_ok=True)
-        info(f"Processing queue → {out_folder}")
+        info(_t("cli_queue_processing") + " " + str(out_folder))
 
         result = process_queue(
             lambda item: download_item(item, out_folder),
             should_stop=stop_event.is_set,
         )
         success(
-            f"Queue done: {result['completed']} ok, {result['failed']} failed"
-            + (", stopped early" if result["stopped"] else "")
+            _t("cli_queue_done", ok=result["completed"], failed=result["failed"])
+            + (", " + _t("cli_queue_stopped") if result["stopped"] else "")
         )
         return
+
+    from smart_dl.lang import t as _t
 
     if action == "pause":
         from smart_dl.ui import info
@@ -99,7 +102,7 @@ def handle_queue(
 
         stop_event.set()
         paused = pause_queue()
-        info(f"Pause requested; {paused} active item(s) marked paused.")
+        info(_t("cli_queue_paused", n=paused))
         return
 
     if action == "resume":
@@ -108,13 +111,15 @@ def handle_queue(
 
         stop_event.clear()
         resumed = resume_queue()
-        info(f"Resumed {resumed} paused item(s). Re-run --queue start to process.")
+        info(_t("cli_queue_resumed", n=resumed))
         return
 
     if action == "list":
         items = get_queue()
         if not items:
-            print("Queue is empty.")
+            from smart_dl.ui import info
+
+            info(_t("cli_queue_empty"))
             return
         from rich import box
         from rich.table import Table
@@ -124,8 +129,8 @@ def handle_queue(
         table = Table(box=box.ROUNDED, show_header=True, border_style="cyan")
         table.add_column("#", width=5)
         table.add_column("URL", max_width=50)
-        table.add_column("Status", width=10)
-        table.add_column("Priority", width=8)
+        table.add_column(_t("cli_queue_status"), width=10)
+        table.add_column(_t("cli_queue_priority"), width=8)
         for item in items:
             status_style = {
                 "pending": "[yellow]",
@@ -147,7 +152,7 @@ def handle_queue(
         clear_queue()
         from smart_dl.ui import success
 
-        success("Queue cleared 🧹.")
+        success(_t("cli_queue_cleared"))
         return
 
     if action == "stats":
@@ -155,12 +160,13 @@ def handle_queue(
         from smart_dl.ui import console
 
         console.print(
-            f"📊 [bold cyan]Queue Stats:[/bold cyan] {stats['total']} total, "
-            f"[yellow]{stats['pending']} pending[/yellow], "
-            f"[blue]{stats['active']} active[/blue], "
-            f"[green]{stats['completed']} completed[/green], "
-            f"[red]{stats['failed']} failed[/red], "
-            f"[magenta]{stats.get('paused', 0)} paused[/magenta]"
+            "📊 [bold cyan]" + _t("cli_queue_stats") + ":[/bold cyan] "
+            + _t("cli_queue_total", n=stats["total"]) + ", "
+            + "[yellow]" + _t("cli_queue_pending", n=stats["pending"]) + "[/yellow], "
+            + "[blue]" + _t("cli_queue_active", n=stats["active"]) + "[/blue], "
+            + "[green]" + _t("cli_queue_completed", n=stats["completed"]) + "[/green], "
+            + "[red]" + _t("cli_queue_failed", n=stats["failed"]) + "[/red], "
+            + "[magenta]" + _t("cli_queue_paused", n=stats.get("paused", 0)) + "[/magenta]"
         )
         return
 

@@ -196,16 +196,18 @@ def fix_youtube_deps():
     except Exception:
         ytdlp_ver = "unknown"
 
+    from smart_dl.lang import t as _t
+
     console.print()
     console.print(Panel(
-        "[bold yellow]  YouTube requires two things to work properly:[/bold yellow]\n\n"
-        "  [bold]1.[/bold] [cyan]yt-dlp[/cyan] \u2014 up to date   "
-        + ("[green](installed: " + ytdlp_ver + ")[/green]" if ytdlp_ver != "unknown" else "[red]unknown[/red]") + "\n"
-        "  [bold]2.[/bold] [cyan]Node.js[/cyan] \u2014 for JS challenge solving   "
-        + ("[green]\u2713 found[/green]" if has_node else "[red]\u2717 not found[/red]") + "\n\n"
-        "  [dim]Without these, YouTube bot-detection cannot be bypassed.[/dim]",
+        "[bold yellow]  " + _t("ytfix_intro") + "[/bold yellow]\n\n"
+        "  [bold]1.[/bold] [cyan]yt-dlp[/cyan] \u2014 " + _t("ytfix_ytdlp_desc") + "   "
+        + ("[green](" + _t("installed") + ": " + ytdlp_ver + ")[/green]" if ytdlp_ver != "unknown" else "[red]" + _t("not_found") + "[/red]") + "\n"
+        "  [bold]2.[/bold] [cyan]Node.js[/cyan] \u2014 " + _t("ytfix_node_desc") + "   "
+        + ("[green]\u2713 " + _t("installed") + "[/green]" if has_node else "[red]\u2717 " + _t("not_found") + "[/red]") + "\n\n"
+        "  [dim]" + _t("ytfix_without") + "[/dim]",
         border_style="yellow",
-        title="[bold yellow]  YouTube Fix[/bold yellow]",
+        title="[bold yellow]  " + _t("ytfix_title") + "  [/bold yellow]",
         padding=(0, 2)
     ))
 
@@ -213,12 +215,12 @@ def fix_youtube_deps():
     t.add_column(style="bold yellow", width=4, justify="right")
     t.add_column(style="white")
     t.add_column(style="dim")
-    t.add_row("1", "Update yt-dlp",   "pip install -U yt-dlp")
+    t.add_row("1", _t("ytfix_update_ytdlp"),   "pip install -U yt-dlp")
     if not has_node:
-        t.add_row("2", "Install Node.js", "via winget  (recommended)")
-    t.add_row("3", "Do both",         "recommended")
-    t.add_row("0", "Skip", "")
-    console.print(Panel(t, title="[bold yellow]  What would you like to do?[/bold yellow]",
+        t.add_row("2", _t("ytfix_install_node"), _t("ytfix_winget_rec"))
+    t.add_row("3", _t("ytfix_do_both"),         _t("ytfix_recommended"))
+    t.add_row("0", _t("ytfix_skip"), "")
+    console.print(Panel(t, title="[bold yellow]  " + _t("ytfix_prompt") + "  [/bold yellow]",
                         border_style="yellow", padding=(0,1)))
 
     ch = Prompt.ask("  [bold yellow]Select[/bold yellow]", default="3").strip()
@@ -276,20 +278,22 @@ def install_menu():
         except Exception:
             has_wt = False
 
+        from smart_dl.lang import t as _t
+
         console.print()
         t = Table(box=box.ROUNDED, show_header=False, border_style="magenta", padding=(0,2))
         t.add_column(style="bold magenta", width=4, justify="right")
         t.add_column(style="white")
         t.add_column(style="dim")
-        t.add_row("1", "Install ffmpeg",
-                  ("[green]\u2713 installed[/green]" if has_ff else "[red]\u2717 not found[/red]"))
-        t.add_row("2", "Install Windows Terminal",
-                  ("[green]\u2713 installed[/green]" if has_wt else "[red]\u2717 not found[/red]"))
-        t.add_row("3", "Fix YouTube bot detection", "(yt-dlp update + Node.js)")
-        t.add_row("0", "Back", "")
-        console.print(Panel(t, title="[bold magenta]  Install Dependencies[/bold magenta]",
+        t.add_row("1", _t("install_ffmpeg"),
+                  ("[green]\u2713 " + _t("installed") + "[/green]" if has_ff else "[red]\u2717 " + _t("not_found") + "[/red]"))
+        t.add_row("2", _t("install_wt"),
+                  ("[green]\u2713 " + _t("installed") + "[/green]" if has_wt else "[red]\u2717 " + _t("not_found") + "[/red]"))
+        t.add_row("3", _t("install_youtube"), "(yt-dlp + Node.js)")
+        t.add_row("0", _t("back"), "")
+        console.print(Panel(t, title="[bold magenta]  " + _t("install_title") + "  [/bold magenta]",
                             border_style="magenta", padding=(0,1)))
-        ch = Prompt.ask("  [bold yellow]Select[/bold yellow]", default="0").strip()
+        ch = Prompt.ask(f"  [bold yellow]{_t('select')}[/bold yellow]", default="0").strip()
 
         if ch == "0":
             break

@@ -78,8 +78,8 @@ source = ["smart_dl"]
 branch = false
 
 [tool.coverage.report]
-# Floor matches current measured coverage (~36%); raise deliberately after new tests.
-fail_under = 35
+# Floor tracks measured coverage (~49% as of 3.20); raise deliberately after new tests.
+fail_under = 45
 skip_covered = true
 exclude_lines = [
     "pragma: no cover",
